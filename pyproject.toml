@@ -34,9 +34,28 @@ extractor = ["litellm>=1.0"]  # for LLM-based memory extraction
 compact = ["litellm>=1.0"]  # for LLM-powered memory compaction
 all = ["mnemosyne[mcp,vector-st,extractor,compact]"]
 
+[project.urls]
+Homepage = "https://github.com/USER/mnemosyne"
+Repository = "https://github.com/USER/mnemosyne"
+Documentation = "https://USER.github.io/mnemosyne"
+Issues = "https://github.com/USER/mnemosyne/issues"
+Changelog = "https://github.com/USER/mnemosyne/blob/main/CHANGELOG.md"
+
 [project.scripts]
 mnemosyne = "mnemosyne.cli:app"
 mnemosyne-mcp = "mnemosyne.mcp_server:main"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "BLE", "B", "A", "C4", "PIE", "RET", "SIM"]
+
+[tool.pyright]
+include = ["src"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
 
 [build-system]
 requires = ["hatchling"]
