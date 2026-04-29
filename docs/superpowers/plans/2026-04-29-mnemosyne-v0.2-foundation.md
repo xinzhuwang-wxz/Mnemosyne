@@ -87,6 +87,9 @@ README.md                   # fix architecture diagram; mark v0.2 alpha
 - mac source vendoring — v0.4
 - Migration tooling — v0.4 (OC) / v1.0 (Hermes)
 - Full docs/ pages — v0.3+ (only skeleton + architecture in v0.2)
+- `extractor.py` relations/provenance metadata emission — v0.3 (alongside agentic router work)
+- `mnemosyne extract --apply` flag (auto-persist extracted memories) — v0.3
+- Token-count cache SQLite table (`tiers` table with `l0_tokens`/`l1_tokens` columns from spec §5.5) — v0.3 (when token-budgeted search becomes hot path); v0.2 uses lazy on-the-fly counting via `tiktoken`
 
 ---
 
@@ -107,6 +110,47 @@ Expected: `On branch main / nothing to commit, working tree clean`
 Run: `pip install -e . && pip install pytest && pytest tests/ -v`
 Expected: 7 tests pass (test_import, test_write_and_read, test_search, test_list_files, test_rebuild_index, test_supersede, test_hotness).
 If any fail, **STOP** and fix before proceeding — the plan assumes a green baseline.
+
+- [ ] **P3.5: Fix `test_core.py` module-level env contamination**
+
+Current `tests/test_core.py:9-10` sets `os.environ["MNEMOSYNE_ROOT"]` at **module import time**, which leaks into every other test that doesn't override it via `monkeypatch.setenv`. After Task 4 (git auto-init) lands, this becomes a real cross-test contamination vector — every test sees a `.git` repo and existing entries from prior tests.
+
+**Fix**: create `tests/conftest.py` with a session-scoped autouse fixture, then remove the module-level env set from `test_core.py`.
+
+Create `tests/conftest.py`:
+```python
+"""Shared pytest fixtures."""
+import os
+import tempfile
+import pytest
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolated_default_root(tmp_path_factory):
+    """Default Mnemosyne store root for tests that don't override via monkeypatch.
+
+    Tests that need their own isolated store should use:
+        monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    """
+    root = tmp_path_factory.mktemp("mnemosyne_default_root")
+    os.environ["MNEMOSYNE_ROOT"] = str(root)
+    yield root
+```
+
+Then in `tests/test_core.py`, **delete** lines 9-10:
+```python
+# DELETE THESE TWO LINES:
+import os
+os.environ["MNEMOSYNE_ROOT"] = tempfile.mkdtemp(prefix="mnemosyne_test_")
+```
+
+Verify: `pytest tests/ -v` — all 7 existing tests still pass.
+
+Commit:
+```bash
+git add tests/conftest.py tests/test_core.py
+git commit -m "test: replace module-level MNEMOSYNE_ROOT with conftest fixture"
+```
 
 - [ ] **P4: Install tooling deps**
 
@@ -2151,11 +2195,41 @@ def expand(
     console.print(text)
 ```
 
-- [ ] **Step 2: Smoke test + commit**
+- [ ] **Step 2: Add subprocess smoke tests**
 
-Run: `pytest tests/ -v`. Then:
+Append to `tests/test_context.py`:
+```python
+def test_cli_bootstrap_returns_zero(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    Mnemosyne().write("user-x.md", "hi", description="t")
+    import subprocess
+    result = subprocess.run(
+        ["mnemosyne", "bootstrap", "--budget", "500"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0
+    assert result.stdout.strip()  # non-empty
+
+
+def test_cli_expand_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    m = Mnemosyne()
+    eid = m.write("user-x.md", "hello world", description="t")
+    import subprocess
+    result = subprocess.run(
+        ["mnemosyne", "expand", eid, "--tier", "L0"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0
+```
+
+- [ ] **Step 3: Run + commit**
+
 ```bash
-git add src/mnemosyne/cli.py
+pytest tests/test_context.py -v
+git add src/mnemosyne/cli.py tests/test_context.py
 git commit -m "feat(cli): add bootstrap and expand commands"
 ```
 
@@ -2677,10 +2751,28 @@ def relate(
     console.print(f"[green]✓[/green] {rel.source_id} -[{rel.rel_type}]-> {rel.target_id}")
 ```
 
-- [ ] **Step 2: Commit**
+- [ ] **Step 2: Add subprocess smoke test**
+
+Append to `tests/test_relations_expand.py`:
+```python
+def test_cli_relate_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    Mnemosyne()
+    import subprocess
+    result = subprocess.run(
+        ["mnemosyne", "relate", "id_a", "id_b", "--type", "references"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0
+    assert "id_a" in result.stdout
+```
+
+- [ ] **Step 3: Run + commit**
 
 ```bash
-git add src/mnemosyne/cli.py
+pytest tests/test_relations_expand.py -v
+git add src/mnemosyne/cli.py tests/test_relations_expand.py
 git commit -m "feat(cli): add relate command"
 ```
 
@@ -2835,6 +2927,11 @@ class GitNS:
             from . import paths
             self._root = paths.root()
         return self._root
+
+    def init(self) -> None:
+        """Initialize a git repo at the store root if not already."""
+        from .store import git as _g
+        _g.init(self._r())
 
     def commit(self, message: str, *, paths: list[str] | None = None):
         from .store import git as _g
@@ -3183,19 +3280,34 @@ git commit -m "feat(retrieval): pluggable embedding backends (TF-IDF/ST/OpenAI)"
 **Files:**
 - Modify: `src/mnemosyne/retrieval/vector.py`
 
-- [ ] **Step 1: Update `vector.py` to delegate**
+- [ ] **Step 1: Read existing `vector.py` thoroughly**
 
-Read `src/mnemosyne/retrieval/vector.py:60-140` (the existing TF-IDF implementation). Then refactor `SimpleVectorIndex` (or its equivalent):
-- Add a constructor parameter `backend: EmbeddingBackend | None = None`
-- If `None`, default to `embeddings.get_backend("tfidf")`
-- Replace internal TF-IDF code paths with calls to `self._backend.embed/embed_batch`
+Read `src/mnemosyne/retrieval/vector.py` end-to-end (~424 lines). Identify:
+- The class `SimpleVectorIndex` and its public methods (`add`, `search`, `search_text`, `reindex`, etc.)
+- Helper functions: `embed_text_tfidf` (line ~67), `embed_text_openai` (line ~111)
+- The internal TF-IDF math (vocab building, IDF, cosine similarity)
 
-This is mostly mechanical. The existing tests (test_core.py) must still pass — that's the smoke check.
+The goal: keep `SimpleVectorIndex`'s public API stable (existing callers in `__init__.py` / `retrieval/hybrid.py` continue to work), but route all embedding generation through the new `EmbeddingBackend` protocol.
 
-- [ ] **Step 2: Run all tests + commit**
+- [ ] **Step 2: Add `backend` constructor parameter**
+
+Modify `SimpleVectorIndex.__init__` to accept `backend: EmbeddingBackend | None = None`. If `None`, use `embeddings.get_backend("tfidf")` as default. Store `self._backend = backend`.
+
+- [ ] **Step 3: Replace `embed_text_tfidf` calls**
+
+Find every call site that uses the module-level `embed_text_tfidf` function and replace with `self._backend.embed(text)`. The old function can stay as a public utility for backward compat, but `SimpleVectorIndex` should not call it directly.
+
+- [ ] **Step 4: Verify `search_text` and `reindex` still work**
+
+These are the two methods called from `retrieval/hybrid.py`. Make sure both return the same shapes as before. The token-level vocab building (if any) should now happen inside `TFIdfBackend.fit()` (already implemented in Task 25).
+
+- [ ] **Step 5: Run all tests**
+
+Run: `pytest tests/ -v` — including the original `test_core.py::test_search`. Existing 7 tests must pass plus all new tests.
+
+- [ ] **Step 6: Commit**
 
 ```bash
-pytest tests/ -v
 git add src/mnemosyne/retrieval/vector.py
 git commit -m "refactor(vector): delegate to pluggable embedding backends"
 ```
@@ -3892,13 +4004,16 @@ MNEMOSYNE_ROOT=/tmp/mnemo_test mnemosyne bootstrap --budget 500
 ```
 Expected: prints prompt under 500 tokens. Verify with: `python -c "import tiktoken; print(len(tiktoken.get_encoding('cl100k_base').encode(open('/dev/stdin').read())))"` < 500.
 
-- [ ] **Step 5: Eval harness produces baseline**
+- [ ] **Step 5: Eval harness produces baseline AND fsck on 200-entry store**
 
 Run:
 ```bash
 MNEMOSYNE_ROOT=/tmp/eval_store mnemosyne eval --strategies bm25,hybrid
+MNEMOSYNE_ROOT=/tmp/eval_store mnemosyne fsck
 ```
-Expected: prints comparison table; recall@5 numbers > 0 (eval data exists).
+Expected:
+- `eval` prints comparison table with recall@5 > 0 (data exists)
+- `fsck` exits 0 on the populated 200-entry store (this satisfies spec gate "fsck green on a 100-entry sample")
 
 - [ ] **Step 6: README architecture matches reality**
 
