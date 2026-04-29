@@ -43,6 +43,7 @@ class RetrievalConfig:
     filter_superseded_default: bool = True
     embedding_backend: str = "tfidf"
     embedding_model: str = "all-MiniLM-L6-v2"
+    relation_decay: float = 0.7
 
 
 @dataclass

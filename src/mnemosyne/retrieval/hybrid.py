@@ -126,6 +126,7 @@ class HybridRetriever:
         since: Optional[str] = None,
         until: Optional[str] = None,
         context=None,
+        expand_relations: int = 0,
     ) -> RetrievalResult:
         """Execute a retrieval operation using the specified strategy.
 
@@ -182,6 +183,46 @@ class HybridRetriever:
         # Re-rank after sort
         for i, entry in enumerate(results, start=1):
             entry.rank = i
+
+        # Relation expansion
+        if expand_relations > 0:
+            from .. import relations as _rel
+            decay = self._weights.get("relation_decay", 0.7)
+            primary_ids = {e.id for e in results}
+            neighbor_entries: list[ScoredEntry] = []
+            conn = self._connect()  # must open own connection
+            try:
+                for primary in list(results):  # snapshot before mutation
+                    neighbors = _rel.expand(primary.id, depth=expand_relations)
+                    for nid in neighbors:
+                        if nid in primary_ids:
+                            continue
+                        primary_ids.add(nid)
+                        row = conn.execute(
+                            "SELECT id, path, content, timestamp, source, confidence"
+                            " FROM entries WHERE id = ?",
+                            (nid,),
+                        ).fetchone()
+                        if not row:
+                            continue
+                        penalty = decay ** expand_relations
+                        neighbor = ScoredEntry(
+                            id=row["id"],
+                            path=row["path"],
+                            content=row["content"] or "",
+                            timestamp=row["timestamp"],
+                            scores=ScoreBreakdown(combined=primary.scores.combined * penalty),
+                            rank=0,
+                            source=row["source"] if "source" in row.keys() else "manual",
+                            confidence=row["confidence"] if "confidence" in row.keys() else 1.0,
+                        )
+                        neighbor_entries.append(neighbor)
+            finally:
+                conn.close()
+            for n in neighbor_entries:
+                results.append(n)
+            for i, e in enumerate(results, start=1):
+                e.rank = i
 
         latency_ms = (time.perf_counter() - t0) * 1000
 

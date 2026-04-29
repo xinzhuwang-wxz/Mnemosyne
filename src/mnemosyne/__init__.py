@@ -117,7 +117,8 @@ class Mnemosyne:
     # ── Search ─────────────────────────────────────────────────────────
 
     def search(self, query, top_k: int | None = None, strategy: str | None = None,
-               context=None, predicates: list | None = None):
+               context=None, predicates: list | None = None,
+               expand_relations: int = 0):
         """Search memories.
 
         Parameters
@@ -128,6 +129,8 @@ class Mnemosyne:
             Optional :class:`~mnemosyne.retrieval.models.SearchContext` (forward-compat).
         predicates:
             Optional list of :class:`~mnemosyne.retrieval.predicates.Predicate` instances.
+        expand_relations:
+            Number of relation hops to expand results by. 0 (default) disables expansion.
         """
         # StructuredQuery duck-type: extract text
         if hasattr(query, 'text'):
@@ -135,6 +138,37 @@ class Mnemosyne:
 
         top_k = top_k or self.config.retrieval.default_top_k
         strategy = strategy or self.config.retrieval.strategy
+
+        # When relation expansion is requested, route through HybridRetriever
+        if expand_relations > 0:
+            from .retrieval.hybrid import HybridRetriever
+            from . import paths as _paths
+            retriever = HybridRetriever(
+                _paths.index_db(),
+                weights={
+                    "bm25": self.config.retrieval.bm25_weight,
+                    "vector": self.config.retrieval.vector_weight,
+                    "hotness": self.config.retrieval.hotness_weight,
+                    "relation_decay": self.config.retrieval.relation_decay,
+                },
+                hotness_half_life_days=self.config.retrieval.hotness_half_life_days,
+            )
+            result = retriever.search(
+                query,
+                strategy="hybrid",
+                top_k=top_k,
+                expand_relations=expand_relations,
+                context=context,
+            )
+            results = [
+                {"id": e.id, "path": e.path, "content": e.content[:200],
+                 "rank": e.rank, "source": e.source, "confidence": e.confidence}
+                for e in result.results
+            ]
+            if predicates:
+                for pred in predicates:
+                    results = [r for r in results if pred(r)]
+            return results
 
         conn = self._fts.connect()
         try:
