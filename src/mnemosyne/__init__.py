@@ -118,7 +118,7 @@ class Mnemosyne:
 
     def search(self, query, top_k: int | None = None, strategy: str | None = None,
                context=None, predicates: list | None = None,
-               expand_relations: int = 0):
+               expand_relations: int = 0, max_tokens: int | None = None):
         """Search memories.
 
         Parameters
@@ -139,8 +139,8 @@ class Mnemosyne:
         top_k = top_k or self.config.retrieval.default_top_k
         strategy = strategy or self.config.retrieval.strategy
 
-        # When relation expansion is requested, route through HybridRetriever
-        if expand_relations > 0:
+        # When relation expansion or max_tokens is requested, route through HybridRetriever
+        if expand_relations > 0 or max_tokens is not None:
             from .retrieval.hybrid import HybridRetriever
             from . import paths as _paths
             retriever = HybridRetriever(
@@ -159,10 +159,12 @@ class Mnemosyne:
                 top_k=top_k,
                 expand_relations=expand_relations,
                 context=context,
+                max_tokens=max_tokens,
             )
             results = [
                 {"id": e.id, "path": e.path, "content": e.content[:200],
-                 "rank": e.rank, "source": e.source, "confidence": e.confidence}
+                 "rank": e.rank, "source": e.source, "confidence": e.confidence,
+                 "tier_used": getattr(e, "tier_used", "L2")}
                 for e in result.results
             ]
             if predicates:

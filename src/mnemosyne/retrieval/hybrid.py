@@ -31,6 +31,39 @@ from mnemosyne.retrieval.vector import SimpleVectorIndex, _NUMPY_AVAILABLE
 from mnemosyne.store.fts import search as fts_search
 
 # ---------------------------------------------------------------------------
+# Token budget fill
+# ---------------------------------------------------------------------------
+
+
+def _budget_fill(results: list[ScoredEntry], max_tokens: int) -> list[ScoredEntry]:
+    """Greedy fill: top hits get L1; descend to L0 when budget tight."""
+    import tiktoken
+    from .. import tiers
+    enc = tiktoken.get_encoding("cl100k_base")
+    used = 0
+    out: list[ScoredEntry] = []
+    for entry in results:
+        l1 = tiers.get_l1(entry.id, entry.content or "")
+        l1_cost = len(enc.encode(l1))
+        if used + l1_cost <= max_tokens:
+            entry.content = l1
+            entry.tier_used = "L1"
+            used += l1_cost
+            out.append(entry)
+            continue
+        l0 = tiers.get_l0(entry.id, entry.content or "")
+        l0_cost = len(enc.encode(l0))
+        if used + l0_cost <= max_tokens:
+            entry.content = l0
+            entry.tier_used = "L0"
+            used += l0_cost
+            out.append(entry)
+            continue
+        break
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Score normalisation
 # ---------------------------------------------------------------------------
 
@@ -127,6 +160,7 @@ class HybridRetriever:
         until: Optional[str] = None,
         context=None,
         expand_relations: int = 0,
+        max_tokens: Optional[int] = None,
     ) -> RetrievalResult:
         """Execute a retrieval operation using the specified strategy.
 
@@ -223,6 +257,9 @@ class HybridRetriever:
                 results.append(n)
             for i, e in enumerate(results, start=1):
                 e.rank = i
+
+        if max_tokens is not None and max_tokens > 0:
+            results = _budget_fill(results, max_tokens)
 
         latency_ms = (time.perf_counter() - t0) * 1000
 

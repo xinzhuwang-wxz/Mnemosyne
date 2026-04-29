@@ -69,6 +69,7 @@ class ScoredEntry(BaseModel):
     rank: int = Field(default=0, description="Final ranking position (1-indexed)")
     source: str = Field(default="manual", description="Origin of the memory entry")
     confidence: float = Field(default=1.0, description="Confidence score for the entry")
+    tier_used: str = Field(default="L2", description="Content tier served (L0/L1/L2)")
 
 
 class RetrievalResult(BaseModel):
