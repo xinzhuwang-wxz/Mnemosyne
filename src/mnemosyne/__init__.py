@@ -181,6 +181,32 @@ class Mnemosyne:
             "last_rebuilt": state.last_rebuilt.isoformat() if state.last_rebuilt else None,
         }
 
+    def export(self, target_dir):
+        """Copy canonical files (markdown + .index.md + .relations.json) to target_dir.
+
+        Explicitly excludes SQLite, .tiers/, source raw archives, .git/.
+        """
+        from pathlib import Path as _P
+        import shutil
+        from . import paths as _paths
+
+        target = _P(target_dir)
+        target.mkdir(parents=True, exist_ok=True)
+        memory_target = target / "memory"
+        memory_target.mkdir(exist_ok=True)
+        memory_src = _paths.memory_dir()
+        for item in memory_src.iterdir():
+            if item.name in (".tiers",) or item.name.endswith((".db", ".db-shm", ".db-wal")):
+                continue
+            if item.is_file():
+                shutil.copy2(item, memory_target / item.name)
+            elif item.is_dir() and item.name != ".tiers":
+                shutil.copytree(item, memory_target / item.name, dirs_exist_ok=True)
+        # Also copy .relations.json sidecar if it lives in store root
+        relations_json = _paths.root() / ".relations.json"
+        if relations_json.exists():
+            shutil.copy2(relations_json, memory_target / ".relations.json")
+
     def fsck(self):
         """Run storage invariant checks; return FsckReport."""
         from ._fsck import run_fsck
