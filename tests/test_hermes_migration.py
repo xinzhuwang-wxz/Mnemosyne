@@ -29,7 +29,10 @@ def test_remap_prefers_explicit_hint():
 def test_remap_ignores_invalid_hint():
     out = remap_prefix("text without other clues", hint_path="bogus.md")
     assert out != "bogus.md"
-    assert any(out.startswith(p) for p in ("user-", "topic-", "project-", "tool-", "person-", "org-", "event-"))
+    assert any(
+        out.startswith(p)
+        for p in ("user-", "topic-", "project-", "tool-", "person-", "org-", "event-")
+    )
 
 
 def test_remap_date_to_event():

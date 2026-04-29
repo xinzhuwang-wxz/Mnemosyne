@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0rc1] — 2026-04-30 (release candidate)
+
+First public release candidate. The internal milestones below are
+preserved verbatim for traceability; the v1.0 release notes summarize
+the user-facing surface that ships.
+
+### Highlights
+
+- **Agent-native memory primitives** — `m.context.bootstrap(budget_tokens=N)`, `m.history.why(query)`, `m.history.as_of(date)`, `m.history.provenance(id)`, `m.relations.expand(id, depth=N)` — all on top of a markdown-canonical storage layer with auto-init git.
+- **Agentic auto retrieval** — `m.search(query)` defaults to a 3-signal escalating router (zero/few/flat) with transparent decision metadata; pluggable strategies via `@register_strategy`; predicates, token budgets, and N-hop relation walks as first-class parameters.
+- **Source ecosystem** — one `Source` / `Sink` / `Daemon` protocol; `LogTailSource` reference implementation in core; `mnemosyne-source-mac` sibling package for Swift-backed screen capture (screenshot bytes off by default, four-touchpoint visibility).
+- **MCP-native** — 8 tools cover the read/write/context/provenance surface; tested with Claude Desktop, Cursor, Continue.
+- **Migration** — first-class porters from OpenChronicle (`migrate from-openchronicle`, file-level + reindex) and Hermes Agent (`migrate from-hermes`, USER.md + MEMORY.md `§`-split with heuristic remap).
+- **Eval harness** — 30 hand-curated queries against 127 seed entries; `mnemosyne eval` reproduces the published baseline.
+- **Documentation site** — 12 doc pages covering architecture, storage, retrieval, history, sources, extractor, eval, migration, privacy, CLI, MCP, roadmap.
+- **Privacy-first defaults** — local-only data, no telemetry, screenshot bytes opt-in. Full contract in `docs/privacy.md`.
+
+### Internal milestone trail
+
+- v0.2-internal (2026-04-29) — foundation: tiers, context, provenance, fsck, namespacing.
+- v0.3-internal (2026-04-30) — agentic auto router, relation expansion, token budgets, extension points.
+- v0.4-internal (2026-04-30) — Source protocol, daemon, OC migration, mac CI lane, sources/privacy docs.
+
+The detailed Added/Changed/Fixed sections per internal milestone are
+preserved below.
+
+---
+
 ## [Unreleased] — v0.4 internal
 
 ### Added
