@@ -56,3 +56,27 @@ def test_structured_query_passes_through_unknown_fields_without_error():
         min_confidence=0.8,
     )
     assert sq.text == "hello"
+
+
+def test_source_is_predicate(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    from mnemosyne.retrieval.predicates import SourceIs
+    m = Mnemosyne()
+    m.write("user-x.md", "alpha", description="t", source="manual")
+    m.write("user-y.md", "alpha beta", description="t", source="screen")
+    results = m.search("alpha", predicates=[SourceIs("screen")])
+    assert results
+    assert all(r["source"] == "screen" for r in results)
+
+
+def test_min_confidence_predicate(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    from mnemosyne.retrieval.predicates import MinConfidence
+    m = Mnemosyne()
+    m.write("user-a.md", "alpha", description="t", confidence=0.5)
+    m.write("user-b.md", "alpha beta", description="t", confidence=0.95)
+    results = m.search("alpha", predicates=[MinConfidence(0.8)])
+    assert results
+    assert all(r["confidence"] >= 0.8 for r in results)
