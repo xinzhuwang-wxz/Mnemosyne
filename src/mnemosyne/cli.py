@@ -427,6 +427,39 @@ def reindex(from_markdown: bool = typer.Option(True, "--from-markdown")):
     console.print(f"[green]✓[/green] reindexed: {fc} files, {ec} entries")
 
 
+# ─── bootstrap ──────────────────────────────────────────────────────────
+
+@app.command()
+@_handle_errors
+def bootstrap(
+    budget: int = typer.Option(2000, "--budget"),
+    json_output: bool = typer.Option(False, "--json", "-j"),
+):
+    """Print a token-budgeted bootstrap prompt for agent system messages."""
+    _get_mnemosyne()  # ensure store is configured
+    from mnemosyne import context as _ctx
+    prompt = _ctx.bootstrap(budget_tokens=budget)
+    if json_output:
+        console.print_json(data={"prompt": prompt, "budget_tokens": budget})
+    else:
+        console.print(prompt)
+
+
+# ─── expand ─────────────────────────────────────────────────────────────
+
+@app.command()
+@_handle_errors
+def expand(
+    entry_id: str = typer.Argument(...),
+    tier: str = typer.Option("L1", "--tier"),
+):
+    """Expand an entry to the given tier (L0/L1/L2)."""
+    _get_mnemosyne()  # ensure store is configured
+    from mnemosyne import context as _ctx
+    text = _ctx.expand(entry_id, tier=tier)
+    console.print(text)
+
+
 def main():
     app()
 
