@@ -512,6 +512,19 @@ def as_of_cmd(
         console.print(f"  • {path}")
 
 
+@app.command(name="eval")
+@_handle_errors
+def eval_cmd(
+    strategies: str = typer.Option("bm25,hybrid,recent", "--strategies"),
+    top_k: int = typer.Option(5, "--top-k"),
+):
+    """Run retrieval eval harness on the seed corpus."""
+    import subprocess
+    args = [sys.executable, "-m", "tests.retrieval_eval.bench",
+            "--strategies", strategies, "--top-k", str(top_k)]
+    subprocess.run(args, check=True)
+
+
 def main():
     app()
 
