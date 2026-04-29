@@ -462,6 +462,21 @@ def expand(
 
 @app.command()
 @_handle_errors
+def relate(
+    source_id: str = typer.Argument(...),
+    target_id: str = typer.Argument(...),
+    rel_type: str = typer.Option("related_to", "--type", "-t"),
+    reason: str = typer.Option("", "--reason", "-r"),
+):
+    """Add a typed relation between two memory entries."""
+    _get_mnemosyne()  # ensure store configured
+    from mnemosyne import relations
+    rel = relations.add_relation(source_id, target_id, rel_type=rel_type, reason=reason)
+    console.print(f"[green]✓[/green] {rel.source_id} -[{rel.rel_type}]-> {rel.target_id}")
+
+
+@app.command()
+@_handle_errors
 def why(query: str = typer.Argument(...)):
     """Show evidence chain for a memory query (provenance debugging)."""
     _get_mnemosyne()  # ensure store configured
