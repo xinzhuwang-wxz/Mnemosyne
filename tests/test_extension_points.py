@@ -80,3 +80,12 @@ def test_min_confidence_predicate(tmp_path, monkeypatch):
     results = m.search("alpha", predicates=[MinConfidence(0.8)])
     assert results
     assert all(r["confidence"] >= 0.8 for r in results)
+
+
+def test_retrieval_result_metadata_is_open_dict(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne.retrieval.models import RetrievalResult
+    r = RetrievalResult(query="test", results=[], strategy="bm25", latency_ms=0.0)
+    assert isinstance(r.metadata, dict)
+    r.metadata["custom_field"] = 42
+    assert r.metadata["custom_field"] == 42
