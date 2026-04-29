@@ -308,6 +308,75 @@ def extract(
         console.print()
 
 
+# ─── diff ───────────────────────────────────────────────────────────────
+
+@app.command()
+@_handle_errors
+def diff():
+    """Show structured diff of memory store working tree vs HEAD."""
+    from mnemosyne.paths import root
+    from mnemosyne.store import git as git_store
+    if not git_store.is_available(root()):
+        console.print("[yellow]No git repo at store root.[/yellow]")
+        raise typer.Exit(0)
+    try:
+        d = git_store.diff(root())
+    except Exception:
+        # Fresh repo with no commits yet — nothing to diff
+        console.print("[dim]No changes.[/dim]")
+        return
+    if not (d.added or d.modified or d.deleted):
+        console.print("[dim]No changes.[/dim]")
+        return
+    if d.added:
+        console.print("[green]Added:[/green]")
+        for p in d.added:
+            console.print(f"  + {p}")
+    if d.modified:
+        console.print("[yellow]Modified:[/yellow]")
+        for p in d.modified:
+            console.print(f"  ~ {p}")
+    if d.deleted:
+        console.print("[red]Deleted:[/red]")
+        for p in d.deleted:
+            console.print(f"  - {p}")
+
+
+# ─── commit ─────────────────────────────────────────────────────────────
+
+@app.command()
+@_handle_errors
+def commit(
+    message: str = typer.Option(..., "-m", "--message"),
+    paths: str = typer.Option("", "--paths", "-p", help="Comma-separated paths to stage"),
+):
+    """Commit memory changes (must use 'memory: ' prefix)."""
+    from mnemosyne.paths import root
+    from mnemosyne.store import git as git_store
+    paths_list = [p.strip() for p in paths.split(",") if p.strip()] if paths else None
+    sha = git_store.commit(root(), message, paths=paths_list)
+    console.print(f"[green]✓[/green] {sha[:8]}: {message}")
+
+
+# ─── log ────────────────────────────────────────────────────────────────
+
+@app.command(name="log")
+@_handle_errors
+def git_log(
+    path: str = typer.Option(None, "--path", "-p"),
+    limit: int = typer.Option(20, "--limit", "-n"),
+):
+    """Show parsed memory commit log."""
+    from mnemosyne.paths import root
+    from mnemosyne.store import git as git_store
+    entries = git_store.log(root(), path=path, limit=limit)
+    if not entries:
+        console.print("[dim]No commits.[/dim]")
+        return
+    for e in entries:
+        console.print(f"[dim]{e.timestamp}[/dim] [bold]{e.sha[:8]}[/bold] [cyan]{e.kind:10}[/cyan] {e.message}")
+
+
 def main():
     app()
 
