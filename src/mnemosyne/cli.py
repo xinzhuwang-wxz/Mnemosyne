@@ -638,6 +638,133 @@ def eval_cmd(
     subprocess.run(args, check=True)
 
 
+# ─── sources ───────────────────────────────────────────────────────────
+
+sources_app = typer.Typer(
+    name="sources",
+    help="Inspect and control signal sources (screen capture, log tail, etc.).",
+    no_args_is_help=True,
+)
+app.add_typer(sources_app, name="sources")
+
+
+@sources_app.command("list")
+@_handle_errors
+def sources_list():
+    """List registered sources."""
+    m = _get_mnemosyne()
+    names = m.sources.list()
+    if not names:
+        console.print("[dim]No sources registered.[/dim]")
+        console.print(
+            "\nRegister a source via the Python API:\n"
+            "  m.sources.register(MySource())\n"
+            "  m.sources.start()"
+        )
+        return
+    for name in names:
+        console.print(f"  • {name}")
+
+
+@sources_app.command("health")
+@_handle_errors
+def sources_health(
+    json_output: bool = typer.Option(False, "--json", "-j"),
+):
+    """Show health snapshot for every registered source."""
+    m = _get_mnemosyne()
+    health = m.sources.health()
+    if json_output:
+        console.print(json.dumps(health, ensure_ascii=False, indent=2, default=str))
+        return
+    if not health:
+        console.print("[dim]No sources registered.[/dim]")
+        return
+    table = Table(title="Sources health")
+    table.add_column("Name")
+    table.add_column("State")
+    table.add_column("Failures")
+    table.add_column("Last error")
+    for name, state in health.items():
+        table.add_row(
+            name,
+            str(state.get("state", "?")),
+            str(state.get("failure_count", 0)),
+            str(state.get("last_error") or "—")[:60],
+        )
+    console.print(table)
+
+
+@sources_app.command("start")
+@_handle_errors
+def sources_start():
+    """Start all registered sources (no-op if none registered)."""
+    m = _get_mnemosyne()
+    m.sources.start()
+    console.print("[green]✓[/green] sources started")
+
+
+@sources_app.command("stop")
+@_handle_errors
+def sources_stop():
+    """Stop all registered sources cleanly."""
+    m = _get_mnemosyne()
+    m.sources.stop()
+    console.print("[green]✓[/green] sources stopped")
+
+
+# ─── screen --watch (delegates to mnemosyne-source-mac) ────────────────
+
+@app.command()
+@_handle_errors
+def screen(
+    watch: bool = typer.Option(False, "--watch", help="Run the screen capture daemon."),
+):
+    """Screen capture entry point. Delegates to mnemosyne-source-mac.
+
+    Without --watch, prints status. With --watch, registers MacSource on
+    the daemon and runs until interrupted.
+    """
+    try:
+        import mnemosyne_source_mac  # type: ignore
+    except ImportError:
+        console.print(
+            Panel(
+                "[yellow]mnemosyne-source-mac is not installed.[/yellow]\n\n"
+                "  pip install mnemosyne-source-mac\n\n"
+                "This package provides the Swift-backed screen capture daemon.\n"
+                "See [bold]docs/sources.md[/bold] for the source protocol overview.",
+                title="screen capture unavailable",
+            )
+        )
+        raise typer.Exit(1)
+
+    if not watch:
+        console.print("Use [bold]mnemosyne screen --watch[/bold] to start the daemon.")
+        return
+
+    import signal
+
+    m = _get_mnemosyne()
+    src = mnemosyne_source_mac.MacSource()  # type: ignore[attr-defined]
+    m.sources.register(src)
+    m.sources.start()
+    console.print("[green]screen capture running. Ctrl-C to stop.[/green]")
+
+    stop = False
+
+    def _on_sigint(signum, frame):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGINT, _on_sigint)
+    signal.signal(signal.SIGTERM, _on_sigint)
+    while not stop:
+        signal.pause()
+    m.sources.stop()
+    console.print("[green]screen capture stopped.[/green]")
+
+
 def main():
     app()
 
