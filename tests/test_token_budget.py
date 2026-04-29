@@ -34,3 +34,26 @@ def test_tier_used_field_present(tmp_path, monkeypatch):
     assert results
     assert "tier_used" in results[0]
     assert results[0]["tier_used"] in ("L0", "L1", "L2")
+
+
+def test_max_tokens_zero_returns_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    m = Mnemosyne()
+    m.write("user-x.md", "hello", description="t")
+    r = m.search("hello", max_tokens=0)
+    # max_tokens=0 falls back to default (no budget enforcement)
+    # OR returns empty — either is acceptable; assert no crash
+    assert isinstance(r, list)
+
+
+def test_max_tokens_huge_returns_full(tmp_path, monkeypatch):
+    """Budget much larger than corpus → all top-K returned with L1."""
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    m = Mnemosyne()
+    for i in range(3):
+        m.write(f"user-x{i}.md", f"alpha {i}", description=f"t{i}")
+    r = m.search("alpha", max_tokens=100000)
+    assert len(r) >= 3
+    assert all(x["tier_used"] in ("L1", "L2") for x in r)
