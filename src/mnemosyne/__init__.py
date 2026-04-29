@@ -181,6 +181,11 @@ class Mnemosyne:
             "last_rebuilt": state.last_rebuilt.isoformat() if state.last_rebuilt else None,
         }
 
+    def fsck(self):
+        """Run storage invariant checks; return FsckReport."""
+        from ._fsck import run_fsck
+        return run_fsck()
+
     def rebuild_memory_index(self):
         """Rebuild .index.md from memory files."""
         from .index import read_index
