@@ -20,7 +20,8 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time as _time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from ..store.files import VALID_PREFIXES
 from .dedup import FingerprintWindow
@@ -113,8 +114,9 @@ class MnemosyneSink:
         )
         self._write_with_retry(path, content, obs, description)
 
-    def _write_with_retry(self, path: str, content: str, obs: Observation,
-                          description: str, *, attempts: int = 5) -> None:
+    def _write_with_retry(
+        self, path: str, content: str, obs: Observation, description: str, *, attempts: int = 5
+    ) -> None:
         delay = 0.05
         for i in range(attempts):
             try:
@@ -136,13 +138,17 @@ class MnemosyneSink:
                         continue
                 logger.warning(
                     "sink.write failed for source=%s path=%s: %s",
-                    obs.source, path, exc,
+                    obs.source,
+                    path,
+                    exc,
                 )
                 return
             except Exception as exc:
                 logger.warning(
                     "sink.write failed for source=%s path=%s: %s",
-                    obs.source, path, exc,
+                    obs.source,
+                    path,
+                    exc,
                 )
                 return
 
@@ -154,7 +160,9 @@ class MnemosyneSink:
 
     def _resolve_path(self, obs: Observation) -> str:
         if obs.hint_path:
-            if any(obs.hint_path.startswith(p) for p in VALID_PREFIXES) and obs.hint_path.endswith(".md"):
+            if any(obs.hint_path.startswith(p) for p in VALID_PREFIXES) and obs.hint_path.endswith(
+                ".md"
+            ):
                 return obs.hint_path
             logger.debug(
                 "ignoring invalid hint_path %r (not 7-prefix); falling back to daily rollup",

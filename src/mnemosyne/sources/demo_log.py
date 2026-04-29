@@ -17,10 +17,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
-import time as _time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 from .protocol import Observation, Sink
 
@@ -56,9 +54,9 @@ class LogTailSource:
         self._poll = poll_interval
         self._seek_to_end = seek_to_end
         self._stop = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._lines_emitted = 0
-        self._last_emit_ts: Optional[str] = None
+        self._last_emit_ts: str | None = None
         self._errors = 0
 
     def start(self, sink: Sink) -> None:
@@ -109,7 +107,7 @@ class LogTailSource:
             raise
 
     def _emit(self, sink: Sink, line: str) -> None:
-        ts = datetime.now(tz=timezone.utc).isoformat(timespec="seconds")
+        ts = datetime.now(tz=UTC).isoformat(timespec="seconds")
         fp = hashlib.sha256(f"{self.name}:{line}".encode()).hexdigest()[:16]
         sink.observe(
             Observation(

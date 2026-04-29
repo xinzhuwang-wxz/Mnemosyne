@@ -88,7 +88,9 @@ class Daemon:
                 if name in self._threads and self._threads[name].is_alive():
                     continue
                 t = threading.Thread(
-                    target=self._supervise, args=(src,), name=f"mnemosyne-source-{name}",
+                    target=self._supervise,
+                    args=(src,),
+                    name=f"mnemosyne-source-{name}",
                     daemon=True,
                 )
                 self._threads[name] = t
@@ -150,11 +152,15 @@ class Daemon:
                 err_str = f"{type(exc).__name__}: {exc}"
                 logger.warning(
                     "source %r failed (attempt %d/%d): %s",
-                    name, failures, self._max_failures, err_str,
+                    name,
+                    failures,
+                    self._max_failures,
+                    err_str,
                 )
                 logger.debug("traceback:\n%s", traceback.format_exc())
                 self._update_state(
-                    name, state="restarting",
+                    name,
+                    state="restarting",
                     failure_count=failures,
                     last_error=err_str,
                 )
@@ -162,7 +168,8 @@ class Daemon:
                     self._update_state(name, state="disabled")
                     logger.error(
                         "source %r disabled after %d consecutive failures",
-                        name, failures,
+                        name,
+                        failures,
                     )
                     return
                 sleep_s = min(self._backoff_initial * (2 ** (failures - 1)), self._backoff_max)

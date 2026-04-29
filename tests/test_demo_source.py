@@ -7,7 +7,6 @@ Mnemosyne entry → searchable + traceable via ``m.history.why``.
 from __future__ import annotations
 
 import time
-from pathlib import Path
 
 from mnemosyne.sources.demo_log import LogTailSource
 

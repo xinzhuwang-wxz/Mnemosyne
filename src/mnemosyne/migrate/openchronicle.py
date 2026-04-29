@@ -124,7 +124,8 @@ def run(
             report.skipped_invalid_prefix.append(src.name)
             logger.warning(
                 "skipping %r: filename does not start with one of %s",
-                src.name, VALID_PREFIXES,
+                src.name,
+                VALID_PREFIXES,
             )
             continue
         dest = target_memory / src.name

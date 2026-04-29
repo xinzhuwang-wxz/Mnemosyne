@@ -10,6 +10,7 @@ Based on OpenChronicle's FTS5 design with additions:
 from __future__ import annotations
 
 import sqlite3
+import threading as _threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -80,8 +81,6 @@ class FileRow:
     needs_compact: int
 
 
-import threading as _threading
-
 _CONNECT_LOCKS: dict[str, _threading.Lock] = {}
 _CONNECT_LOCKS_GUARD = _threading.Lock()
 
@@ -97,9 +96,7 @@ def _connect_lock(db_path: Path) -> _threading.Lock:
 
 
 def _schema_present(conn: sqlite3.Connection) -> bool:
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE name='entries' LIMIT 1"
-    ).fetchone()
+    row = conn.execute("SELECT 1 FROM sqlite_master WHERE name='entries' LIMIT 1").fetchone()
     return row is not None
 
 

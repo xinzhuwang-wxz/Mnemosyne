@@ -148,7 +148,9 @@ def test_health_snapshot_includes_failure_metadata():
     src = _AlwaysCrashSource()
     daemon = Daemon(
         sink=_RecordingSink(),
-        backoff_initial=0.001, backoff_max=0.005, max_failures=2,
+        backoff_initial=0.001,
+        backoff_max=0.005,
+        max_failures=2,
     )
     daemon.register(src)
     daemon.start_all()
@@ -182,10 +184,14 @@ def test_observations_flow_through_to_sink():
             def run():
                 i = 0
                 while not self._stop.is_set() and i < 3:
-                    s.observe(Observation(
-                        source=self.name, timestamp="t",
-                        fingerprint=f"fp{i}", payload={"i": i},
-                    ))
+                    s.observe(
+                        Observation(
+                            source=self.name,
+                            timestamp="t",
+                            fingerprint=f"fp{i}",
+                            payload={"i": i},
+                        )
+                    )
                     i += 1
                     time.sleep(0.01)
 

@@ -9,8 +9,9 @@ default values so older callers keep working.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Iterator, Optional, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 
 @dataclass
@@ -46,8 +47,8 @@ class Observation:
     timestamp: str
     fingerprint: str
     payload: dict
-    raw: Optional[dict] = None
-    hint_path: Optional[str] = None
+    raw: dict | None = None
+    hint_path: str | None = None
     hint_tags: list[str] = field(default_factory=list)
     confidence: float = 0.5
 
@@ -83,4 +84,4 @@ class Source(Protocol):
     def start(self, sink: Sink) -> None: ...
     def stop(self) -> None: ...
     def health(self) -> dict: ...
-    def poll(self) -> Optional[Iterator[Observation]]: ...
+    def poll(self) -> Iterator[Observation] | None: ...
