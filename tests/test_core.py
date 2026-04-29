@@ -1,13 +1,8 @@
 """Tests for Mnemosyne core functionality."""
 
-import tempfile
 from pathlib import Path
 
 import pytest
-
-# Force test store root
-import os
-os.environ["MNEMOSYNE_ROOT"] = tempfile.mkdtemp(prefix="mnemosyne_test_")
 
 
 def test_import():
