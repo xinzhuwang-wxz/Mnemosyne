@@ -130,12 +130,32 @@ def main():
 
     queries = [json.loads(line) for line in QUERIES_PATH.read_text().splitlines() if line.strip()]
 
+    strategy_list = [s.strip() for s in args.strategies.split(",")]
+    # Expand auto-ab pseudo-strategy into three ratio variants
+    if "auto-ab" in strategy_list:
+        new_list = []
+        for s in strategy_list:
+            if s == "auto-ab":
+                for ratio in [0.7, 0.83, 0.9]:
+                    new_list.append(f"auto:{ratio}")
+            else:
+                new_list.append(s)
+        strategy_list = new_list
+
     print(f"{'strategy':25} {'recall@K':>10} {'MRR':>8} {'mean_ms':>10} {'n':>5}")
     print("-" * 60)
-    for strat in args.strategies.split(","):
-        r = run_strategy(m, queries, strat.strip(), top_k=args.top_k)
-        print(f"{r.strategy:25} {r.recall_at_k:>10.2f} {r.mrr:>8.2f} "
-              f"{r.mean_latency_ms:>10.1f} {r.n_queries:>5}")
+    for strat in strategy_list:
+        if strat.startswith("auto:"):
+            ratio = float(strat.split(":", 1)[1])
+            m.config.retrieval.auto_ratio_threshold = ratio
+            r = run_strategy(m, queries, "auto", top_k=args.top_k)
+            label = f"auto(ratio={ratio:.2f})"
+            print(f"{label:25} {r.recall_at_k:>10.2f} {r.mrr:>8.2f} "
+                  f"{r.mean_latency_ms:>10.1f} {r.n_queries:>5}")
+        else:
+            r = run_strategy(m, queries, strat, top_k=args.top_k)
+            print(f"{r.strategy:25} {r.recall_at_k:>10.2f} {r.mrr:>8.2f} "
+                  f"{r.mean_latency_ms:>10.1f} {r.n_queries:>5}")
 
 
 if __name__ == "__main__":
