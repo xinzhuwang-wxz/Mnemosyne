@@ -138,7 +138,7 @@ def read(
 def search(
     query: str = typer.Argument(..., help="Search query"),
     top_k: int = typer.Option(10, "--top", "-k"),
-    strategy: str = typer.Option("bm25", "--strategy", "-s", help="bm25 | hybrid | recent | auto"),
+    strategy: str = typer.Option("auto", "--strategy", "-s", help="auto | bm25 | hybrid | recent"),
     json_output: bool = typer.Option(False, "--json", "-j"),
     source_filter: str = typer.Option("", "--source-filter"),
     max_tokens: int = typer.Option(0, "--max-tokens"),
