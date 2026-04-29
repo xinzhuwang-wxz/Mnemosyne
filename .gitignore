@@ -1,0 +1,65 @@
+# ── Mnemosyne-specific (per v1.0 design §3.3) ──
+# SQLite is purely derived from markdown — never tracked.
+*.db
+*.db-shm
+*.db-wal
+
+# Persistent L0/L1 tier cache — derived, regenerated on demand.
+.tiers/
+
+# Source-internal raw archives (e.g. mac-screen's capture buffer).
+# Each Source manages its own retention; these are never canonical.
+sources/*/raw/
+*/sources/*/raw/
+
+# Local Mnemosyne store (if developing in-tree, never commit dogfood data).
+.mnemosyne/
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+.eggs/
+build/
+dist/
+sdist/
+wheels/
+*.whl
+
+# ── Virtual envs ──
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ── Tooling ──
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.cache/
+
+# ── IDE ──
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# ── Docs build ──
+site/
+docs/_build/
+
+# ── Secrets / local config ──
+.env
+.env.local
+*.pem
+*.key

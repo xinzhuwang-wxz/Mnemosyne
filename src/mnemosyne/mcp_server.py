@@ -1,0 +1,572 @@
+"""MCP server exposing Mnemosyne as stdio/HTTP tools for any AI agent.
+
+Inspired by OpenChronicle's MCP server with better read/write support.
+
+Tools exposed
+-------------
+- ``list_memories`` — list all memory files with descriptions
+- ``read_memory`` — read a memory file (with tail_n, since, until filters)
+- ``search`` — search memories (bm25 | hybrid | recent)
+- ``recent_activity`` — chronological feed
+- ``get_context`` — combined snapshot (index + recent entries)
+- ``write_memory`` — write a new memory entry
+- ``supersede_memory`` — update an existing memory entry (supersedes the old one)
+
+Transport
+---------
+- stdio (default, for Claude Desktop / Cursor / etc.)
+- streamable-http (on 127.0.0.1:8743 by default, configurable via config.toml)
+
+Usage
+-----
+.. code-block:: bash
+
+    # stdio mode (for MCP clients like Claude Desktop)
+    mnemosyne-mcp
+
+    # HTTP mode
+    mnemosyne-mcp --transport streamable-http
+
+    # Or run programmatically:
+    python -m mnemosyne.mcp_server
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from . import paths
+from ._db import StoreConfig, configure as db_configure
+from .config import load as load_config, Config
+
+
+# ---------------------------------------------------------------------------
+# Graceful import of FastMCP
+# ---------------------------------------------------------------------------
+
+_MCP_AVAILABLE = False
+_FastMCP: Any = None
+_mcp_import_error: str = ""
+
+try:
+    from mcp.server.fastmcp import FastMCP as _FastMCP
+
+    _MCP_AVAILABLE = True
+except ImportError as exc:
+    _mcp_import_error = str(exc)
+    # Try legacy import path
+    try:
+        from mcp import FastMCP as _FastMCP  # type: ignore[no-redef]
+
+        _MCP_AVAILABLE = True
+    except ImportError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# MCP server factory
+# ---------------------------------------------------------------------------
+
+
+def _create_mcp(name: str = "Mnemosyne") -> Any:
+    """Create a FastMCP instance or a stub if MCP is unavailable."""
+    if _MCP_AVAILABLE and _FastMCP is not None:
+        return _FastMCP(name)
+    # Return a dummy that explains the problem
+    class _StubMCP:
+        def __init__(self, name: str):
+            self.name = name
+            self._tools: dict[str, Any] = {}
+
+        def tool(self):
+            def decorator(fn):
+                self._tools[fn.__name__] = fn
+                return fn
+
+            return decorator
+
+        def run(self, transport: str = "stdio", host: str = "", port: int = 0):
+            print(
+                f"MCP package not available ({_mcp_import_error}).\n"
+                f"Install with: pip install mnemosyne[mcp]",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    return _StubMCP(name)
+
+
+def _get_mnemosyne(config: Config | None = None):
+    """Get a configured Mnemosyne instance."""
+    from mnemosyne import Mnemosyne
+
+    if config is not None:
+        cfg = config
+    else:
+        cfg = load_config()
+
+    store_root = str(paths.root())
+    if cfg.store.memory_dir:
+        store_root = cfg.store.memory_dir
+    return Mnemosyne(store_root=store_root)
+
+
+# ---------------------------------------------------------------------------
+# Tool implementations
+# ---------------------------------------------------------------------------
+
+
+def _build_list_memories(mcp, config: Config):
+    @mcp.tool()
+    def list_memories() -> list[dict[str, Any]]:
+        """List all memory files with their descriptions, entry counts, and statuses.
+
+        Returns a list of memory file summaries visible to the agent.
+        Use this to discover what memories exist before reading or searching.
+        """
+        m = _get_mnemosyne(config)
+        files = m.list_files()
+        from .index import read_index
+
+        idx = read_index()
+        idx_map: dict[str, dict] = {}
+        for entry in idx.entries:
+            idx_map[entry.path] = {
+                "title": entry.title,
+                "l1_summary": entry.l1_summary,
+            }
+
+        result: list[dict[str, Any]] = []
+        for f in files:
+            item: dict[str, Any] = {
+                "path": f["path"],
+                "description": f["description"],
+                "entry_count": f["entry_count"],
+                "status": f["status"],
+                "updated": f["updated"],
+            }
+            if f["path"] in idx_map:
+                item["title"] = idx_map[f["path"]]["title"]
+                item["l1_summary"] = idx_map[f["path"]]["l1_summary"]
+            result.append(item)
+
+        result.append(
+            {
+                "path": ".index.md",
+                "description": "Master catalogue of all memory files",
+                "entry_count": len(idx.entries),
+                "status": "active",
+                "needs_compact": idx.needs_compact,
+            }
+        )
+
+        return result
+
+    return list_memories
+
+
+def _build_read_memory(mcp, config: Config):
+    @mcp.tool()
+    def read_memory(
+        path: str,
+        tail_n: int = 0,
+        since: str = "",
+        until: str = "",
+    ) -> dict[str, Any]:
+        """Read a memory file. Returns all entries by default.
+
+        Parameters
+        ----------
+        path:
+            Relative path to the memory file (e.g. ``"user-preferences.md"``).
+        tail_n:
+            If > 0, return only the last N entries.
+            If 0 (default), return all entries.
+        since:
+            ISO datetime string (e.g. ``"2026-04-01T00:00"``).
+            Only return entries at or after this timestamp.
+        until:
+            ISO datetime string. Only return entries at or before this timestamp.
+        """
+        m = _get_mnemosyne(config)
+        result = m.read(path, tail_n=0)  # Get all entries first
+
+        if "error" in result:
+            return result
+
+        entries = result.get("entries", [])
+
+        # Apply time filters
+        if since:
+            entries = [e for e in entries if e["timestamp"] >= since]
+        if until:
+            entries = [e for e in entries if e["timestamp"] <= until]
+        if tail_n > 0:
+            entries = entries[-tail_n:]
+
+        result["entries"] = entries
+        result["filtered_count"] = len(entries)
+        return result
+
+    return read_memory
+
+
+def _build_search(mcp, config: Config):
+    @mcp.tool()
+    def search(
+        query: str,
+        top_k: int = 5,
+        strategy: str = "bm25",
+    ) -> list[dict[str, Any]]:
+        """Search memories using BM25 FTS5 (or other strategies).
+
+        Parameters
+        ----------
+        query:
+            Search query string. Supports multi-word queries.
+        top_k:
+            Maximum number of results to return (default: 5).
+        strategy:
+            Search strategy. One of:
+            - ``"bm25"`` — FTS5 BM25 keyword search (default, fastest)
+            - ``"hybrid"`` — BM25 + vector + hotness (best quality)
+            - ``"recent"`` — most recent entries
+        """
+        m = _get_mnemosyne(config)
+        return m.search(query, top_k=top_k, strategy=strategy)
+
+    return search
+
+
+def _build_recent_activity(mcp, config: Config):
+    @mcp.tool()
+    def recent_activity(
+        limit: int = 20,
+        prefix_filter: str = "",
+    ) -> list[dict[str, Any]]:
+        """Get the most recent memory entries in chronological order.
+
+        Parameters
+        ----------
+        limit:
+            Maximum number of entries to return (default: 20).
+        prefix_filter:
+            Only show files with this prefix (e.g. ``"user"``, ``"project"``).
+            Leave empty for all prefixes.
+        """
+        m = _get_mnemosyne(config)
+        conn = m._fts.connect()
+        try:
+            pf = [prefix_filter] if prefix_filter else None
+            hits = m._fts.recent(conn, limit=limit, prefix_filter=pf)
+            return [
+                {
+                    "id": h.id,
+                    "path": h.path,
+                    "timestamp": h.timestamp,
+                    "content": h.content[:300],
+                    "source": h.source,
+                }
+                for h in hits
+            ]
+        finally:
+            conn.close()
+
+    return recent_activity
+
+
+def _build_get_context(mcp, config: Config):
+    @mcp.tool()
+    def get_context() -> dict[str, Any]:
+        """Get a combined snapshot: memory index + recent activity.
+
+        This is the recommended tool for agents that want a quick overview
+        of the entire memory store. Returns:
+        - The memory index summary
+        - The 10 most recent entries across all files
+        - Whether any files need compaction
+        """
+        from .index import read_index
+
+        m = _get_mnemosyne(config)
+
+        # Index snapshot
+        idx = read_index()
+        index_summary = {
+            "total_files": len(idx.entries),
+            "needs_compact": idx.needs_compact,
+            "last_rebuilt": idx.last_rebuilt.isoformat() if idx.last_rebuilt else None,
+            "files": [
+                {
+                    "title": e.title,
+                    "path": e.path,
+                    "l1_summary": e.l1_summary,
+                }
+                for e in idx.entries
+            ],
+        }
+
+        # Recent activity
+        conn = m._fts.connect()
+        try:
+            recent_hits = m._fts.recent(conn, limit=10)
+            recent = [
+                {
+                    "id": h.id,
+                    "path": h.path,
+                    "timestamp": h.timestamp,
+                    "content": h.content[:200],
+                    "source": h.source,
+                }
+                for h in recent_hits
+            ]
+        finally:
+            conn.close()
+
+        # Files needing compaction
+        files = m.list_files()
+        needs_compact = [f["path"] for f in files if f.get("needs_compact")]
+
+        return {
+            "index": index_summary,
+            "recent_entries": recent,
+            "needs_compact": needs_compact,
+        }
+
+    return get_context
+
+
+def _build_write_memory(mcp, config: Config):
+    @mcp.tool()
+    def write_memory(
+        path: str,
+        content: str,
+        tags: str = "",
+        description: str = "",
+        source: str = "manual",
+        confidence: float = 1.0,
+    ) -> dict[str, Any]:
+        """Write a new memory entry to a file. Creates the file if it doesn't exist.
+
+        Parameters
+        ----------
+        path:
+            Relative path to the memory file.
+            Must start with a valid prefix: user-, project-, tool-, topic-,
+            person-, org-, or event-.
+            Example: ``"user-preferences.md"``
+        content:
+            The memory entry body (1–3 sentences recommended).
+        tags:
+            Comma-separated tags (e.g. ``"prefs,dark-mode"``).
+        description:
+            File description. Required when creating a new file.
+            Ignored if the file already exists.
+        source:
+            Source of the memory: ``"manual"``, ``"chat"``, or ``"screen"``.
+        confidence:
+            Confidence score 0.0–1.0 (default: 1.0).
+        """
+        m = _get_mnemosyne(config)
+        tag_list = (
+            [t.strip() for t in tags.split(",") if t.strip()] if tags else []
+        )
+        try:
+            entry_id = m.write(
+                path,
+                content,
+                tags=tag_list,
+                source=source,
+                confidence=confidence,
+                description=description or None,
+            )
+            return {
+                "status": "ok",
+                "path": path,
+                "entry_id": entry_id,
+                "message": f"Entry {entry_id} written to {path}",
+            }
+        except ValueError as e:
+            return {"status": "error", "path": path, "message": str(e)}
+
+    return write_memory
+
+
+def _build_supersede_memory(mcp, config: Config):
+    @mcp.tool()
+    def supersede_memory(
+        path: str,
+        old_id: str,
+        new_content: str,
+        reason: str = "",
+        tags: str = "",
+    ) -> dict[str, Any]:
+        """Update an existing memory entry by superseding it with new content.
+
+        The old entry is marked as superseded (strikethrough + metadata tag)
+        and a new entry is appended with the updated content.
+
+        Parameters
+        ----------
+        path:
+            Relative path to the memory file.
+        old_id:
+            The ID of the entry to supersede (e.g. ``"20260429T1730-abc123"``).
+        new_content:
+            The new, updated content for this memory.
+        reason:
+            Why the entry is being updated (e.g. ``"User changed preference"``).
+        tags:
+            Comma-separated tags for the new entry.
+            If empty, inherits tags from the old entry.
+        """
+        m = _get_mnemosyne(config)
+        conn = m._fts.connect()
+        tag_list = (
+            [t.strip() for t in tags.split(",") if t.strip()] if tags else None
+        )
+        try:
+            from .store import entries as entries_mod
+
+            new_id = entries_mod.supersede_entry(
+                conn,
+                name=path,
+                old_entry_id=old_id,
+                new_content=new_content,
+                reason=reason,
+                tags=tag_list,
+            )
+            return {
+                "status": "ok",
+                "path": path,
+                "old_id": old_id,
+                "new_id": new_id,
+                "message": f"Entry {old_id} superseded by {new_id} in {path}",
+            }
+        except (FileNotFoundError, ValueError) as e:
+            return {"status": "error", "path": path, "message": str(e)}
+        finally:
+            conn.close()
+
+    return supersede_memory
+
+
+# ---------------------------------------------------------------------------
+# Server assembly
+# ---------------------------------------------------------------------------
+
+
+def create_server(config: Config | None = None) -> Any:
+    """Create and configure the MCP server with all tools registered.
+
+    Parameters
+    ----------
+    config:
+        Optional Mnemosyne configuration. Loaded from disk if not provided.
+
+    Returns
+    -------
+    FastMCP
+        Configured MCP server instance ready to ``.run()``.
+    """
+    if config is None:
+        config = load_config()
+
+    # Ensure store is configured
+    db_config = StoreConfig(store_root=paths.root())
+    db_configure(db_config)
+    paths.ensure_dirs()
+
+    mcp = _create_mcp("Mnemosyne")
+
+    if not _MCP_AVAILABLE:
+        return mcp
+
+    # Register all tools
+    _build_list_memories(mcp, config)
+    _build_read_memory(mcp, config)
+    _build_search(mcp, config)
+    _build_recent_activity(mcp, config)
+    _build_get_context(mcp, config)
+    _build_write_memory(mcp, config)
+    _build_supersede_memory(mcp, config)
+
+    return mcp
+
+
+# ---------------------------------------------------------------------------
+# Entry points
+# ---------------------------------------------------------------------------
+
+
+def run_stdio(config: Config | None = None) -> None:
+    """Run the MCP server in stdio mode (for Claude Desktop / Cursor)."""
+    server = create_server(config)
+    server.run(transport="stdio")
+
+
+def run_http(config: Config | None = None) -> None:
+    """Run the MCP server in HTTP mode."""
+    if config is None:
+        config = load_config()
+    server = create_server(config)
+    server.run(
+        transport="streamable-http",
+        host=config.mcp.host,
+        port=config.mcp.port,
+    )
+
+
+def main() -> None:
+    """CLI entry point for the MCP server.
+
+    Usage:
+        mnemosyne-mcp [--transport stdio|streamable-http]
+    """
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Mnemosyne MCP Server — expose memory tools to AI agents",
+    )
+    parser.add_argument(
+        "--transport",
+        choices=["stdio", "streamable-http"],
+        default="stdio",
+        help="Transport protocol (default: stdio)",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host for HTTP transport (default: 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8743,
+        help="Port for HTTP transport (default: 8743)",
+    )
+    args = parser.parse_args()
+
+    try:
+        config = load_config()
+    except Exception:
+        config = Config()
+
+    if args.transport == "stdio":
+        run_stdio(config)
+    else:
+        server = create_server(config)
+        server.run(
+            transport="streamable-http",
+            host=args.host or config.mcp.host,
+            port=args.port or config.mcp.port,
+        )
+
+
+if __name__ == "__main__":
+    main()

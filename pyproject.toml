@@ -1,0 +1,46 @@
+[project]
+name = "mnemosyne"
+version = "0.1.0"
+description = "Local-first, agent-agnostic memory infrastructure for AI agents. Fuses Claude Code's indexing, OpenViking's tiered content, and OpenChronicle's screen awareness."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Mnemosyne contributors" }]
+keywords = ["memory", "agent", "context", "local-first", "mcp", "ai"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+dependencies = [
+    "typer>=0.12",
+    "rich>=13.7",
+    "python-frontmatter>=1.1",
+    "httpx>=0.27",
+    "pydantic>=2.0",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.0"]
+vector = ["numpy>=1.24", "openai>=1.0"]  # for embedding + cosine similarity
+extractor = ["litellm>=1.0"]  # for LLM-based memory extraction
+compact = ["litellm>=1.0"]  # for LLM-powered memory compaction
+all = ["mnemosyne[mcp,vector,extractor,compact]"]
+
+[project.scripts]
+mnemosyne = "mnemosyne.cli:app"
+mnemosyne-mcp = "mnemosyne.mcp_server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mnemosyne"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

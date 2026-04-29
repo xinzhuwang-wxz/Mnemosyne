@@ -1,0 +1,177 @@
+"""TOML config loader with defaults, inspired by OpenChronicle's config system.
+
+Config file: ~/.mnemosyne/config.toml  (override with MNEMOSYNE_CONFIG)
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import paths
+
+
+@dataclass
+class ModelConfig:
+    model: str = "deepseek/deepseek-chat"
+    base_url: str = ""
+    api_key: str = ""
+    api_key_env: str = ""
+    max_tokens: int | None = None
+
+
+@dataclass
+class StoreConfig:
+    memory_dir: str = ""          # defaults to paths.memory_dir()
+    db_path: str = ""             # defaults to paths.index_db()
+    soft_limit_tokens: int = 20_000
+    hard_limit_tokens: int = 50_000
+
+
+@dataclass
+class RetrievalConfig:
+    default_top_k: int = 10
+    strategy: str = "hybrid"      # bm25 | vector | hybrid | recent
+    bm25_weight: float = 0.4
+    vector_weight: float = 0.3
+    hotness_weight: float = 0.3
+    hotness_half_life_days: float = 7.0
+    filter_superseded_default: bool = True
+
+
+@dataclass
+class ExtractionConfig:
+    enabled: bool = True
+    model: str = ""               # inherit from models.default if empty
+    max_tool_iterations: int = 8
+    dedup_window_hours: int = 24
+
+
+@dataclass
+class CompactConfig:
+    enabled: bool = True
+    model: str = ""               # inherit from models.default if empty
+    auto_compact: bool = True     # auto-compact when index > 200 lines
+
+
+@dataclass
+class MCPConfig:
+    enabled: bool = True
+    transport: str = "streamable-http"
+    host: str = "127.0.0.1"
+    port: int = 8743              # different from OC's 8742
+
+
+@dataclass
+class Config:
+    models: dict[str, ModelConfig] = field(default_factory=dict)
+    store: StoreConfig = field(default_factory=StoreConfig)
+    retrieval: RetrievalConfig = field(default_factory=RetrievalConfig)
+    extraction: ExtractionConfig = field(default_factory=ExtractionConfig)
+    compact: CompactConfig = field(default_factory=CompactConfig)
+    mcp: MCPConfig = field(default_factory=MCPConfig)
+
+    def model_for(self, stage: str) -> ModelConfig:
+        return self.models.get(stage) or self.models.get("default") or ModelConfig()
+
+    def resolve_api_key(self, cfg: ModelConfig) -> str | None:
+        if cfg.api_key:
+            return cfg.api_key
+        if cfg.api_key_env:
+            return os.environ.get(cfg.api_key_env)
+        return None
+
+
+def _build_models(raw: dict) -> dict[str, ModelConfig]:
+    default_data = {k: v for k, v in raw.get("default", {}).items()
+                    if k in ModelConfig.__dataclass_fields__}
+    default = ModelConfig(**default_data)
+    models = {"default": default}
+    for name, section in raw.items():
+        if name == "default":
+            continue
+        data = {k: v for k, v in section.items() if k in ModelConfig.__dataclass_fields__}
+        models[name] = ModelConfig(**{**default.__dict__, **data})
+    return models
+
+
+def _build_dataclass(cls, raw: dict):
+    allowed = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__}
+    return cls(**allowed)
+
+
+def load(path: Path | None = None) -> Config:
+    path = path or paths.config_file()
+    raw: dict = {}
+    if path.exists():
+        with open(path, "rb") as f:
+            raw = tomllib.load(f)
+
+    return Config(
+        models=_build_models(raw.get("models", {}) if isinstance(raw.get("models"), dict) else {}),
+        store=_build_dataclass(StoreConfig, raw.get("store", {}) if isinstance(raw.get("store"), dict) else {}),
+        retrieval=_build_dataclass(RetrievalConfig, raw.get("retrieval", {}) if isinstance(raw.get("retrieval"), dict) else {}),
+        extraction=_build_dataclass(ExtractionConfig, raw.get("extraction", {}) if isinstance(raw.get("extraction"), dict) else {}),
+        compact=_build_dataclass(CompactConfig, raw.get("compact", {}) if isinstance(raw.get("compact"), dict) else {}),
+        mcp=_build_dataclass(MCPConfig, raw.get("mcp", {}) if isinstance(raw.get("mcp"), dict) else {}),
+    )
+
+
+DEFAULT_CONFIG_TEMPLATE = """# Mnemosyne configuration
+# All LLM stages go through litellm. Each stage inherits from [models.default].
+
+[models.default]
+model = "deepseek/deepseek-chat"
+# api_key = ""           # or set DEEPSEEK_API_KEY / OPENAI_API_KEY env var
+# api_key_env = "DEEPSEEK_API_KEY"
+# base_url = ""
+
+[models.extractor]
+# Memory extraction from conversations — accuracy-sensitive
+
+[models.compact]
+# Memory compaction — accuracy-sensitive
+
+[store]
+# memory_dir = ""        # defaults to ~/.mnemosyne/memory
+# db_path = ""           # defaults to ~/.mnemosyne/index.db
+soft_limit_tokens = 20000
+hard_limit_tokens = 50000
+
+[retrieval]
+default_top_k = 10
+strategy = "hybrid"       # bm25 | vector | hybrid | recent
+bm25_weight = 0.4
+vector_weight = 0.3
+hotness_weight = 0.3
+hotness_half_life_days = 7.0
+filter_superseded_default = true
+
+[extraction]
+enabled = true
+max_tool_iterations = 8
+dedup_window_hours = 24
+
+[compact]
+enabled = true
+auto_compact = true
+
+[mcp]
+enabled = true
+transport = "streamable-http"
+host = "127.0.0.1"
+port = 8743
+"""
+
+
+def write_default_if_missing(path: Path | None = None) -> bool:
+    path = path or paths.config_file()
+    if path.exists():
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(DEFAULT_CONFIG_TEMPLATE)
+    return True

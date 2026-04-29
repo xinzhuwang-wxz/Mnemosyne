@@ -1,0 +1,286 @@
+"""Mnemosyne CLI — local-first memory infrastructure for AI agents.
+
+Usage:
+    mnemosyne write --path "user-preferences.md" --content "User prefers X"
+    mnemosyne read --path "user-preferences.md"
+    mnemosyne search "dark mode" --strategy hybrid
+    mnemosyne list
+    mnemosyne status
+    mnemosyne rebuild-index
+    mnemosyne extract --messages-file chat.json
+    mnemosyne compact
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Optional
+
+import typer
+from rich.console import Console
+from rich.table import Table
+from rich.panel import Panel
+
+app = typer.Typer(
+    name="mnemosyne",
+    help="Local-first memory infrastructure for AI agents.",
+    no_args_is_help=True,
+)
+console = Console()
+
+
+def _get_mnemosyne():
+    from mnemosyne import Mnemosyne
+    return Mnemosyne()
+
+
+# ─── write ──────────────────────────────────────────────────────────────
+
+@app.command()
+def write(
+    path: str = typer.Option(..., "--path", "-p"),
+    content: str = typer.Option(..., "--content", "-c"),
+    tags: str = typer.Option("", "--tags", "-t", help="Comma-separated tags"),
+    description: Optional[str] = typer.Option(None, "--description", "-d"),
+    source: str = typer.Option("manual", "--source", "-s"),
+    confidence: float = typer.Option(1.0, "--confidence", min=0.0, max=1.0),
+):
+    """Write a new memory entry."""
+    m = _get_mnemosyne()
+    tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
+    try:
+        entry_id = m.write(path, content, tags=tag_list, source=source,
+                          confidence=confidence, description=description)
+        console.print(f"[green]✓[/green] Written: {path} (id: {entry_id})")
+    except ValueError as e:
+        console.print(f"[red]Error:[/red] {e}")
+        raise typer.Exit(1)
+
+
+# ─── read ───────────────────────────────────────────────────────────────
+
+@app.command()
+def read(
+    path: str = typer.Option(..., "--path", "-p"),
+    tail_n: int = typer.Option(10, "--tail", "-n"),
+    json_output: bool = typer.Option(False, "--json", "-j"),
+):
+    """Read a memory file."""
+    m = _get_mnemosyne()
+    result = m.read(path, tail_n=tail_n)
+    if "error" in result:
+        console.print(f"[red]{result['error']}[/red]")
+        raise typer.Exit(1)
+
+    if json_output:
+        console.print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    console.print(Panel(f"[bold]{path}[/bold] — {result['description']}"))
+    console.print(f"Tags: {', '.join(result['tags'])} | Entries: {result['entry_count']} | Status: {result['status']}")
+    console.print()
+    for e in result["entries"]:
+        sid = e.get("superseded_by", "")
+        strike = " [dim](superseded)[/dim]" if sid else ""
+        console.print(f"[dim][{e['timestamp']}][/dim] [bold]#{e['id'][:13]}[/bold]{strike}")
+        if e["tags"]:
+            console.print(f"  [cyan]{' '.join('#'+t for t in e['tags'])}[/cyan]")
+        body = e['body']
+        if body.startswith("~~"):
+            body = f"[dim]{body}[/dim]"
+        console.print(f"  {body}")
+        if e.get("source") and e["source"] != "manual":
+            console.print(f"  [dim]source: {e['source']} | confidence: {e['confidence']:.2f}[/dim]")
+        console.print()
+
+
+# ─── search ─────────────────────────────────────────────────────────────
+
+@app.command()
+def search(
+    query: str = typer.Argument(..., help="Search query"),
+    top_k: int = typer.Option(10, "--top", "-k"),
+    strategy: str = typer.Option("bm25", "--strategy", "-s", help="bm25 | hybrid | recent"),
+    json_output: bool = typer.Option(False, "--json", "-j"),
+):
+    """Search memories."""
+    m = _get_mnemosyne()
+
+    if strategy == "hybrid":
+        results = m.hybrid_search(query, top_k=top_k)
+    else:
+        results = m.search(query, top_k=top_k, strategy=strategy)
+
+    if json_output:
+        console.print(json.dumps(results, ensure_ascii=False, indent=2))
+        return
+
+    if not results:
+        console.print("[dim]No results found.[/dim]")
+        return
+
+    table = Table(title=f"Search: '{query}' (strategy={strategy})")
+    table.add_column("Rank", style="dim")
+    table.add_column("ID")
+    table.add_column("Path")
+    table.add_column("Content")
+    for r in results:
+        rank_str = f"{r.get('rank', r.get('combined', '-'))}"
+        if isinstance(rank_str, float):
+            rank_str = f"{rank_str:.2f}"
+        table.add_row(rank_str, r["id"][:13], r["path"], (r.get("content", "") or "")[:120])
+    console.print(table)
+
+
+# ─── list ───────────────────────────────────────────────────────────────
+
+@app.command(name="list")
+def list_files(json_output: bool = typer.Option(False, "--json", "-j")):
+    """List all memory files."""
+    m = _get_mnemosyne()
+    files = m.list_files()
+
+    if json_output:
+        console.print(json.dumps(files, ensure_ascii=False, indent=2))
+        return
+
+    if not files:
+        console.print("[dim]No memory files found.[/dim]")
+        return
+
+    table = Table(title="Memory Files")
+    table.add_column("Path", style="bold")
+    table.add_column("Entries")
+    table.add_column("Status")
+    table.add_column("Updated")
+    table.add_column("Description")
+    for f in files:
+        table.add_row(f["path"], str(f["entry_count"]), f["status"],
+                     f["updated"], f["description"][:60])
+    console.print(table)
+
+
+# ─── rebuild-index ──────────────────────────────────────────────────────
+
+@app.command(name="rebuild-index")
+def rebuild_index():
+    """Rebuild FTS5 index from Markdown files."""
+    m = _get_mnemosyne()
+    fc, ec = m.rebuild_index()
+    console.print(f"[green]✓[/green] Rebuilt: {fc} files, {ec} entries.")
+
+
+# ─── status ─────────────────────────────────────────────────────────────
+
+@app.command()
+def status():
+    """Show Mnemosyne store status."""
+    from mnemosyne.paths import root, memory_dir, index_db
+    from mnemosyne.config import load as load_config
+
+    cfg = load_config()
+    info = Table(title="Mnemosyne Status")
+    info.add_column("Key", style="bold")
+    info.add_column("Value")
+
+    info.add_row("Version", __import__("mnemosyne").__version__)
+    info.add_row("Store Root", str(root()))
+    info.add_row("Config", str(root().parent / "config.toml" if (root().parent / "config.toml").exists() else "defaults"))
+    info.add_row("Retrieval Strategy", cfg.retrieval.strategy)
+    info.add_row("MCP Server", f"enabled={cfg.mcp.enabled}, port={cfg.mcp.port}")
+
+    if memory_dir().exists():
+        md_files = list(memory_dir().glob("*.md"))
+        info.add_row("Memory Files", str(len(md_files)))
+    else:
+        info.add_row("Memory Files", "0")
+
+    if index_db().exists():
+        size_kb = index_db().stat().st_size / 1024
+        info.add_row("Index DB Size", f"{size_kb:.1f} KB")
+
+    console.print(info)
+
+
+# ─── index ──────────────────────────────────────────────────────────────
+
+@app.command()
+def index(json_output: bool = typer.Option(False, "--json", "-j")):
+    """Show memory index status."""
+    m = _get_mnemosyne()
+    status = m.index_status()
+    if json_output:
+        console.print(json.dumps(status, ensure_ascii=False, indent=2))
+    else:
+        console.print(f"Index entries: {status['entry_count']}")
+        console.print(f"Needs compact: {status['needs_compact']}")
+        console.print(f"Last rebuilt: {status['last_rebuilt'] or 'never'}")
+
+
+# ─── rebuild-memory-index ───────────────────────────────────────────────
+
+@app.command(name="rebuild-memory-index")
+def rebuild_memory_index():
+    """Rebuild .index.md from memory files."""
+    m = _get_mnemosyne()
+    count = m.rebuild_memory_index()
+    console.print(f"[green]✓[/green] Memory index rebuilt: {count} entries.")
+
+
+# ─── compact ────────────────────────────────────────────────────────────
+
+@app.command()
+def compact():
+    """Compact memory files (merge old entries)."""
+    from mnemosyne.compact import compact_all
+    stats = compact_all()
+    console.print(f"[green]✓[/green] Compacted: {stats.entries_before} → {stats.entries_after} entries "
+                  f"({stats.tokens_saved} tokens saved)")
+
+
+# ─── extract ────────────────────────────────────────────────────────────
+
+@app.command()
+def extract(
+    messages_file: str = typer.Option(..., "--messages-file", "-f",
+                                       help="JSON file with OpenAI-format messages"),
+    json_output: bool = typer.Option(False, "--json", "-j"),
+):
+    """Extract memories from conversation messages (LLM-powered)."""
+    from mnemosyne.extractor import MemoryExtractor
+
+    messages = json.loads(Path(messages_file).read_text())
+    extractor = MemoryExtractor()
+    results = extractor.extract(messages)
+
+    if json_output:
+        console.print(json.dumps([{
+            "category": r.category, "path": r.path, "content": r.content,
+            "tags": r.tags, "action": r.action, "confidence": r.confidence,
+            "reason": r.reason,
+        } for r in results], ensure_ascii=False, indent=2))
+        return
+
+    if not results:
+        console.print("[dim]No durable memories found.[/dim]")
+        return
+
+    for r in results:
+        if r.action == "skip":
+            continue
+        icon = "🆕" if r.action == "create" else "📝"
+        console.print(f"{icon} [{r.action}] [bold]{r.path}[/bold] ({r.confidence:.0%})")
+        console.print(f"   {r.content}")
+        if r.tags:
+            console.print(f"   [cyan]{' '.join('#'+t for t in r.tags)}[/cyan]")
+        console.print()
+
+
+def main():
+    app()
+
+
+if __name__ == "__main__":
+    main()

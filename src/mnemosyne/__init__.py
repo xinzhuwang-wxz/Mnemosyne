@@ -1,0 +1,198 @@
+"""Mnemosyne — Local-first, agent-agnostic memory infrastructure for AI agents.
+
+Quick start:
+    >>> from mnemosyne import Mnemosyne
+    >>> m = Mnemosyne()
+    >>> m.write("user-preferences.md", "User prefers dark mode.", tags=["prefs"])
+    >>> results = m.search("dark mode")
+"""
+
+from .paths import root, memory_dir, ensure_dirs
+from ._db import StoreConfig as _StoreConfig, configure, get_config
+from .config import Config, load as load_config, write_default_if_missing
+
+__version__ = "0.1.0"
+
+
+class Mnemosyne:
+    """Main entry point for Mnemosyne memory operations.
+
+    Parameters
+    ----------
+    store_root:
+        Root directory. Defaults to ~/.mnemosyne/ or MNEMOSYNE_ROOT env.
+    config:
+        Optional Config object. If None, loads from config file.
+    """
+
+    def __init__(self, store_root: str | None = None, config: Config | None = None):
+        from pathlib import Path
+        import os
+
+        root = Path(store_root) if store_root else Path(os.environ.get("MNEMOSYNE_ROOT", Path.home() / ".mnemosyne"))
+        self.config = config or load_config()
+
+        self._store_cfg = _StoreConfig(store_root=root)
+        configure(self._store_cfg)
+        ensure_dirs()
+
+        # Lazy imports
+        from .store import entries, fts
+        self._entries = entries
+        self._fts = fts
+
+        # Write default config if missing
+        write_default_if_missing()
+
+    # ── CRUD ───────────────────────────────────────────────────────────
+
+    def write(self, path: str, content: str, *, tags: list[str] | None = None,
+              source: str = "manual", confidence: float = 1.0,
+              description: str | None = None) -> str:
+        """Write a memory entry. Creates the file if it doesn't exist."""
+        conn = self._fts.connect()
+        try:
+            from .store.files import memory_path
+            mp = memory_path(path)
+            if not mp.exists():
+                if not description:
+                    raise ValueError("description required for new files")
+                self._entries.create_file(conn, name=path, description=description,
+                                          tags=tags or [])
+            entry_id = self._entries.append_entry(
+                conn, name=path, content=content, tags=tags or [],
+                source=source, confidence=confidence,
+                soft_limit_tokens=self.config.store.soft_limit_tokens,
+            )
+            return entry_id
+        finally:
+            conn.close()
+
+    def read(self, path: str, tail_n: int = 10) -> dict:
+        """Read a memory file."""
+        from .store.files import memory_path, read_file
+        p = memory_path(path)
+        if not p.exists():
+            return {"error": f"file not found: {path}"}
+        parsed = read_file(p)
+        entries = parsed.entries[-tail_n:] if tail_n > 0 else parsed.entries
+        return {
+            "path": path, "description": parsed.description, "tags": parsed.tags,
+            "status": parsed.status, "entry_count": parsed.entry_count,
+            "entries": [{"id": e.id, "timestamp": e.timestamp, "tags": e.tags,
+                         "body": e.body, "source": e.source, "confidence": e.confidence}
+                        for e in entries],
+        }
+
+    def supersede(self, path: str, old_entry_id: str, new_content: str,
+                  reason: str = "", tags: list[str] | None = None,
+                  source: str = "manual", confidence: float = 1.0) -> str:
+        """Supersede (update) a memory entry."""
+        conn = self._fts.connect()
+        try:
+            return self._entries.supersede_entry(
+                conn, name=path, old_entry_id=old_entry_id,
+                new_content=new_content, reason=reason, tags=tags,
+                source=source, confidence=confidence,
+            )
+        finally:
+            conn.close()
+
+    # ── Search ─────────────────────────────────────────────────────────
+
+    def search(self, query: str, top_k: int | None = None, strategy: str | None = None):
+        """Search memories."""
+        top_k = top_k or self.config.retrieval.default_top_k
+        strategy = strategy or self.config.retrieval.strategy
+
+        conn = self._fts.connect()
+        try:
+            if strategy == "recent":
+                hits = self._fts.recent(conn, limit=top_k)
+            else:
+                hits = self._fts.search(conn, query=query, top_k=top_k)
+            # Track accesses for hotness
+            for h in hits:
+                self._fts.track_access(conn, h.id)
+            return [{"id": h.id, "path": h.path, "content": h.content[:200],
+                     "rank": h.rank, "source": h.source, "confidence": h.confidence}
+                    for h in hits]
+        finally:
+            conn.close()
+
+    def hybrid_search(self, query: str, top_k: int | None = None):
+        """Full hybrid search (BM25 + vector + hotness)."""
+        from .retrieval.hybrid import HybridRetriever
+
+        retriever = HybridRetriever(
+            self._store_cfg.resolved_db_path,
+            weights={
+                "bm25": self.config.retrieval.bm25_weight,
+                "vector": self.config.retrieval.vector_weight,
+                "hotness": self.config.retrieval.hotness_weight,
+            },
+            hotness_half_life_days=self.config.retrieval.hotness_half_life_days,
+        )
+        result = retriever.search(query, strategy="hybrid", top_k=top_k or self.config.retrieval.default_top_k)
+        return [{"id": e.id, "path": e.path, "content": e.content[:200],
+                 "rank": e.rank, "bm25": e.scores.bm25, "vector": e.scores.vector,
+                 "hotness": e.scores.hotness, "combined": e.scores.combined}
+                for e in result.results]
+
+    # ── Management ─────────────────────────────────────────────────────
+
+    def rebuild_index(self) -> tuple[int, int]:
+        """Rebuild FTS index from Markdown files."""
+        conn = self._fts.connect()
+        try:
+            return self._entries.rebuild_index(conn)
+        finally:
+            conn.close()
+
+    def list_files(self) -> list[dict]:
+        """List all memory files."""
+        conn = self._fts.connect()
+        try:
+            rows = self._fts.list_files(conn)
+            return [{"path": r.path, "description": r.description,
+                     "entry_count": r.entry_count, "status": r.status,
+                     "updated": r.updated} for r in rows]
+        finally:
+            conn.close()
+
+    # ── Index ──────────────────────────────────────────────────────────
+
+    def index_status(self) -> dict:
+        """Get index status."""
+        from .index import read_index
+        state = read_index()
+        return {
+            "entry_count": len(state.entries),
+            "needs_compact": state.needs_compact,
+            "last_rebuilt": state.last_rebuilt.isoformat() if state.last_rebuilt else None,
+        }
+
+    def rebuild_memory_index(self):
+        """Rebuild .index.md from memory files."""
+        from .index import read_index
+        from .tiers import generate_abstract, generate_overview
+        from .store.files import memory_path, read_file, list_memory_files
+
+        state = read_index()
+        state.entries.clear()
+
+        for f in list_memory_files():
+            parsed = read_file(f)
+            abstract = generate_abstract("\n".join(e.body for e in parsed.entries[-5:]))
+            from pathlib import Path
+            rel_path = str(f.relative_to(memory_dir()))
+            from .index import IndexEntry
+            state.entries.append(IndexEntry(
+                title=f.stem.replace("-", " ").replace("_", " ").title(),
+                path=rel_path,
+                l1_summary=abstract or parsed.description,
+            ))
+
+        from .index import write_index
+        write_index(state)
+        return len(state.entries)
