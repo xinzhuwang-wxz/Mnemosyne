@@ -1,0 +1,21 @@
+site_name: Mnemosyne
+site_description: Local-first, agent-agnostic memory infrastructure for AI agents
+repo_url: https://github.com/USER/mnemosyne
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - content.code.copy
+    - content.code.annotate
+nav:
+  - Home: index.md
+  - Architecture: architecture.md
+markdown_extensions:
+  - admonition
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.details
+  - tables
+  - toc:
+      permalink: true
