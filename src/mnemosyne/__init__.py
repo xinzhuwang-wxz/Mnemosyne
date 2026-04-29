@@ -54,12 +54,13 @@ class Mnemosyne:
                 logging.getLogger("mnemosyne").warning("git auto-init failed: %s", exc)
 
         # Namespaces (v1.0 design §4.1)
-        from ._namespaces import ContextNS, GitNS, HistoryNS, RelationsNS
+        from ._namespaces import ContextNS, GitNS, HistoryNS, RelationsNS, SourcesNS
 
         self.context = ContextNS(self)
         self.history = HistoryNS(self)
         self.relations = RelationsNS(self)
         self.git = GitNS(self)
+        self.sources = SourcesNS(self)
 
         # Lazy imports
         from .store import entries, fts

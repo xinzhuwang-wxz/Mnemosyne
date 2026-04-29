@@ -83,6 +83,42 @@ class RelationsNS:
         return _rel.delete_relation(source_id, target_id, rel_type=rel_type)
 
 
+class SourcesNS:
+    """Facade for the source ecosystem — register / start / stop / inspect."""
+
+    def __init__(self, m):
+        self._m = m
+        self._daemon = None
+
+    def _ensure(self):
+        if self._daemon is None:
+            from .sources.daemon import Daemon
+            from .sources.sink import MnemosyneSink
+
+            self._daemon = Daemon(sink=MnemosyneSink(self._m))
+        return self._daemon
+
+    def register(self, source) -> None:
+        self._ensure().register(source)
+
+    def start(self) -> None:
+        self._ensure().start_all()
+
+    def stop(self) -> None:
+        if self._daemon is not None:
+            self._daemon.stop_all()
+
+    def health(self) -> dict:
+        if self._daemon is None:
+            return {}
+        return self._daemon.health()
+
+    def list(self) -> list[str]:
+        if self._daemon is None:
+            return []
+        return list(self._daemon._sources.keys())
+
+
 class GitNS:
     def __init__(self, m):
         self._m = m

@@ -50,3 +50,34 @@ def test_flat_methods_still_work(tmp_path, monkeypatch):
     m.write("user-test.md", "old api", description="t")
     results = m.search("old api")
     assert results
+
+
+def test_sources_namespace(tmp_mnemo):
+    """SourcesNS is wired and behaves on an empty registration."""
+    assert tmp_mnemo.sources.list() == []
+    assert tmp_mnemo.sources.health() == {}
+    # stop() before any start() must not raise
+    tmp_mnemo.sources.stop()
+
+
+def test_sources_namespace_register_and_health(tmp_mnemo):
+    """Registering a Source surfaces it in list() and health()."""
+
+    class _Probe:
+        name = "probe"
+
+        def start(self, sink):
+            pass
+
+        def stop(self):
+            pass
+
+        def health(self):
+            return {}
+
+        def poll(self):
+            return None
+
+    tmp_mnemo.sources.register(_Probe())
+    assert "probe" in tmp_mnemo.sources.list()
+    assert tmp_mnemo.sources.health()["probe"]["state"] == "registered"
