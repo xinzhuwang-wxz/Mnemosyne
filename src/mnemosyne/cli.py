@@ -13,6 +13,7 @@ Usage:
 
 from __future__ import annotations
 
+import functools
 import json
 import sys
 from pathlib import Path
@@ -23,12 +24,31 @@ from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 
+from mnemosyne.errors import MnemosyneError
+
 app = typer.Typer(
     name="mnemosyne",
     help="Local-first memory infrastructure for AI agents.",
     no_args_is_help=True,
 )
 console = Console()
+
+
+def _handle_errors(fn):
+    """Wrap a typer command so MnemosyneError subclasses map to exit codes."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (typer.Exit, typer.Abort, SystemExit):
+            raise
+        except MnemosyneError as exc:
+            console.print(f"[red]{type(exc).__name__}:[/red] {exc}")
+            raise typer.Exit(exc.exit_code)
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[red]Internal error:[/red] {exc}")
+            raise typer.Exit(2)
+    return wrapper
 
 
 def _get_mnemosyne():
@@ -39,6 +59,7 @@ def _get_mnemosyne():
 # ─── write ──────────────────────────────────────────────────────────────
 
 @app.command()
+@_handle_errors
 def write(
     path: str = typer.Option(..., "--path", "-p"),
     content: str = typer.Option(..., "--content", "-c"),
@@ -62,6 +83,7 @@ def write(
 # ─── read ───────────────────────────────────────────────────────────────
 
 @app.command()
+@_handle_errors
 def read(
     path: str = typer.Option(..., "--path", "-p"),
     tail_n: int = typer.Option(10, "--tail", "-n"),
@@ -99,6 +121,7 @@ def read(
 # ─── search ─────────────────────────────────────────────────────────────
 
 @app.command()
+@_handle_errors
 def search(
     query: str = typer.Argument(..., help="Search query"),
     top_k: int = typer.Option(10, "--top", "-k"),
@@ -137,6 +160,7 @@ def search(
 # ─── list ───────────────────────────────────────────────────────────────
 
 @app.command(name="list")
+@_handle_errors
 def list_files(json_output: bool = typer.Option(False, "--json", "-j")):
     """List all memory files."""
     m = _get_mnemosyne()
@@ -165,6 +189,7 @@ def list_files(json_output: bool = typer.Option(False, "--json", "-j")):
 # ─── rebuild-index ──────────────────────────────────────────────────────
 
 @app.command(name="rebuild-index")
+@_handle_errors
 def rebuild_index():
     """Rebuild FTS5 index from Markdown files."""
     m = _get_mnemosyne()
@@ -175,6 +200,7 @@ def rebuild_index():
 # ─── status ─────────────────────────────────────────────────────────────
 
 @app.command()
+@_handle_errors
 def status():
     """Show Mnemosyne store status."""
     from mnemosyne.paths import root, memory_dir, index_db
@@ -207,6 +233,7 @@ def status():
 # ─── index ──────────────────────────────────────────────────────────────
 
 @app.command()
+@_handle_errors
 def index(json_output: bool = typer.Option(False, "--json", "-j")):
     """Show memory index status."""
     m = _get_mnemosyne()
@@ -222,6 +249,7 @@ def index(json_output: bool = typer.Option(False, "--json", "-j")):
 # ─── rebuild-memory-index ───────────────────────────────────────────────
 
 @app.command(name="rebuild-memory-index")
+@_handle_errors
 def rebuild_memory_index():
     """Rebuild .index.md from memory files."""
     m = _get_mnemosyne()
@@ -232,6 +260,7 @@ def rebuild_memory_index():
 # ─── compact ────────────────────────────────────────────────────────────
 
 @app.command()
+@_handle_errors
 def compact():
     """Compact memory files (merge old entries)."""
     from mnemosyne.compact import compact_all
@@ -243,6 +272,7 @@ def compact():
 # ─── extract ────────────────────────────────────────────────────────────
 
 @app.command()
+@_handle_errors
 def extract(
     messages_file: str = typer.Option(..., "--messages-file", "-f",
                                        help="JSON file with OpenAI-format messages"),
