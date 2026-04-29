@@ -136,7 +136,13 @@ def log(cwd: Path, *, path: str | None = None, limit: int = 20) -> list[GitLogEn
     args = ["log", f"--max-count={limit}", "--pretty=%H%x1f%cI%x1f%s"]
     if path:
         args.extend(["--", path])
-    out = _run(cwd, *args)
+    try:
+        out = _run(cwd, *args)
+    except subprocess.CalledProcessError as exc:
+        # Empty repo (no commits yet) returns exit code 128
+        if "does not have any commits" in (exc.stderr or ""):
+            return []
+        raise
     entries: list[GitLogEntry] = []
     for line in out.splitlines():
         if not line.strip():
