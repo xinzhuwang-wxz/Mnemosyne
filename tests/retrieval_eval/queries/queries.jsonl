@@ -1,0 +1,30 @@
+{"query": "user prefers dark mode", "expected_ids": ["20260401-1100-bbb001"], "kind": "exact"}
+{"query": "dark mode", "expected_ids": ["20260401-1100-bbb001"], "kind": "exact"}
+{"query": "user lives in Berlin", "expected_ids": ["20260401-1005-aaa002"], "kind": "exact"}
+{"query": "alex pronouns", "expected_ids": ["20260401-1010-aaa003"], "kind": "exact"}
+{"query": "Mnemosyne FTS5 vector search", "expected_ids": ["20260402-0900-fff001"], "kind": "exact"}
+{"query": "decision to use SQLite FTS5", "expected_ids": ["20260402-0910-fff002"], "kind": "exact"}
+{"query": "rust toolchain pinning", "expected_ids": ["20260402-1140-hhh005"], "kind": "exact"}
+{"query": "SQLite FTS5 BM25", "expected_ids": ["20260403-0920-kkk001"], "kind": "exact"}
+{"query": "PRAGMA optimize FTS5", "expected_ids": ["20260403-0930-kkk003"], "kind": "exact"}
+{"query": "alice reviewed Mnemosyne design", "expected_ids": ["20260404-0905-yyy002"], "kind": "exact"}
+{"query": "what does the user prefer for editor theming", "expected_ids": ["20260401-1100-bbb001"], "kind": "semantic"}
+{"query": "where does the user reside", "expected_ids": ["20260401-1005-aaa002"], "kind": "semantic"}
+{"query": "how does Mnemosyne do search", "expected_ids": ["20260402-0900-fff001", "20260402-0910-fff002", "20260403-0920-kkk001"], "kind": "semantic"}
+{"query": "why was a vector database not chosen", "expected_ids": ["20260402-0910-fff002"], "kind": "semantic"}
+{"query": "speed up bulk inserts in fts", "expected_ids": ["20260403-0930-kkk003"], "kind": "semantic"}
+{"query": "feedback on the design doc", "expected_ids": ["20260404-0905-yyy002"], "kind": "semantic"}
+{"query": "user professional background", "expected_ids": ["20260401-1000-aaa001"], "kind": "semantic"}
+{"query": "what python skills does the user have", "expected_ids": ["20260401-1200-ccc001", "20260401-1210-ccc003"], "kind": "semantic"}
+{"query": "agent memory storage", "expected_ids": ["20260402-0900-fff001"], "kind": "semantic"}
+{"query": "ranking algorithm for full-text search", "expected_ids": ["20260403-0920-kkk001"], "kind": "semantic"}
+{"query": "recent activity", "expected_ids": [], "kind": "temporal"}
+{"query": "what happened today", "expected_ids": [], "kind": "temporal"}
+{"query": "yesterday's notes", "expected_ids": [], "kind": "temporal"}
+{"query": "this week's events", "expected_ids": [], "kind": "temporal"}
+{"query": "latest changes", "expected_ids": [], "kind": "temporal"}
+{"query": "blockchain consensus algorithms", "expected_ids": [], "kind": "zero-result"}
+{"query": "user's favorite ice cream flavor", "expected_ids": [], "kind": "zero-result"}
+{"query": "kubernetes pod scheduling", "expected_ids": [], "kind": "zero-result"}
+{"query": "Mnemosyne", "expected_ids": ["20260402-0900-fff001", "20260402-0910-fff002", "20260404-0905-yyy002"], "kind": "ambiguous"}
+{"query": "FTS5", "expected_ids": ["20260402-0900-fff001", "20260402-0910-fff002", "20260403-0920-kkk001", "20260403-0930-kkk003"], "kind": "ambiguous"}
