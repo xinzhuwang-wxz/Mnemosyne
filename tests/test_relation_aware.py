@@ -38,3 +38,46 @@ def test_neighbors_dont_outrank_primary_hits(tmp_path, monkeypatch):
     relations.add_relation(eid_a, eid_b, rel_type="references")
     results = m.search("alpha", expand_relations=1)
     assert results[0]["id"] == eid_a
+
+
+def test_relation_decay_configurable(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    from mnemosyne.config import Config
+    cfg = Config()
+    cfg.retrieval.relation_decay = 0.1
+    m = Mnemosyne(config=cfg)
+    eid_a = m.write("user-a.md", "alpha", description="a")
+    eid_b = m.write("user-b.md", "beta", description="b")
+    from mnemosyne import relations
+    relations.add_relation(eid_a, eid_b, rel_type="references")
+    results = m.search("alpha", expand_relations=2)
+    ids = [r["id"] for r in results]
+    assert eid_a in ids
+    if eid_b in ids:
+        assert ids.index(eid_b) > ids.index(eid_a)
+
+
+def test_expand_handles_empty_graph(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    m = Mnemosyne()
+    m.write("user-x.md", "alpha content", description="t")
+    results = m.search("alpha", expand_relations=2)
+    assert results
+
+
+def test_expand_handles_cycle(tmp_path, monkeypatch):
+    """A->B->A cycle must terminate."""
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    from mnemosyne import relations
+    m = Mnemosyne()
+    eid_a = m.write("user-a.md", "alpha", description="a")
+    eid_b = m.write("user-b.md", "beta", description="b")
+    relations.add_relation(eid_a, eid_b, rel_type="r")
+    relations.add_relation(eid_b, eid_a, rel_type="r")  # cycle
+    # Must not infinite-loop
+    results = m.search("alpha", expand_relations=10)
+    ids = {r["id"] for r in results}
+    assert eid_a in ids
