@@ -194,9 +194,7 @@ class SimpleVectorIndex:
         the model's output dimension.
     """
 
-    def __init__(
-        self, dim: int | None = None, backend: EmbeddingBackend | None = None
-    ) -> None:
+    def __init__(self, dim: int | None = None, backend: EmbeddingBackend | None = None) -> None:
         if not _NUMPY_AVAILABLE:
             raise ImportError(
                 "numpy is required for SimpleVectorIndex. "

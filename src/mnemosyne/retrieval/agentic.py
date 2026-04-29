@@ -32,7 +32,6 @@ class AgenticAutoStrategy:
     """Marker class for registry; entry point is the ``search`` function."""
 
 
-
 def search(
     mnemosyne,
     query,

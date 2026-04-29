@@ -1,7 +1,6 @@
 """Tests for export and reindex (dual-track storage invariants)."""
 
 
-
 def test_export_excludes_derived(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path / "src_root"))
     from mnemosyne import Mnemosyne

@@ -1,7 +1,6 @@
 """Tests for the storage invariant checker."""
 
 
-
 def test_fsck_clean_store(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne

@@ -1,7 +1,6 @@
 """Tests for dogfood-driven UX fixes."""
 
 
-
 def test_bootstrap_no_litellm_noise_when_no_api_key(tmp_path, monkeypatch, capfd):
     """Running bootstrap without LLM config should produce clean stderr."""
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
