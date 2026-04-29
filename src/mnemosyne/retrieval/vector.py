@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Optional
 
 from mnemosyne.retrieval.models import ScoreBreakdown, ScoredEntry
+from mnemosyne.retrieval.embeddings import EmbeddingBackend, get_backend
 
 # ---------------------------------------------------------------------------
 # Dependency checks
@@ -173,7 +174,7 @@ class SimpleVectorIndex:
         the model's output dimension.
     """
 
-    def __init__(self, dim: Optional[int] = None) -> None:
+    def __init__(self, dim: Optional[int] = None, backend: Optional[EmbeddingBackend] = None) -> None:
         if not _NUMPY_AVAILABLE:
             raise ImportError(
                 "numpy is required for SimpleVectorIndex. "
@@ -187,6 +188,7 @@ class SimpleVectorIndex:
         self._doc_tokens: list[set[str]] = []
         self._vocabulary: dict[str, int] = {}  # term -> dimension index
         self._idf: Optional[np.ndarray] = None
+        self._backend: EmbeddingBackend = backend if backend is not None else get_backend("tfidf")
 
     # ------------------------------------------------------------------
     # Index management
