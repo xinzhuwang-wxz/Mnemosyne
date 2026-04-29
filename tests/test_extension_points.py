@@ -32,3 +32,27 @@ def test_scored_entry_has_source_and_confidence_fields():
                      source="screen", confidence=0.7)
     assert e2.source == "screen"
     assert e2.confidence == 0.7
+
+
+def test_structured_query_only_text_works(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    from mnemosyne.retrieval.models import StructuredQuery
+    m = Mnemosyne()
+    m.write("user-x.md", "hello world", description="t")
+    sq = StructuredQuery(text="hello")
+    results = m.search(sq)
+    assert results
+
+
+def test_structured_query_passes_through_unknown_fields_without_error():
+    """Forward-compat contract: unknown fields don't crash."""
+    from mnemosyne.retrieval.models import StructuredQuery
+    sq = StructuredQuery(
+        text="hello",
+        must_have=["foo"],
+        must_not=["bar"],
+        after="2026-04-01",
+        min_confidence=0.8,
+    )
+    assert sq.text == "hello"
