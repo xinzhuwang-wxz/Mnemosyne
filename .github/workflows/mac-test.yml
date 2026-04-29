@@ -1,0 +1,32 @@
+name: mac-test
+
+# Mac-specific test lane.
+#
+# v0.4 introduces the Source/Sink/Daemon protocol; the reference Mac
+# implementation lives in the sibling repo `mnemosyne-source-mac`. This
+# lane exists so when that sibling repo lands, the Swift compile +
+# integration tests have a place to run.
+#
+# For now (v0.4 internal), this lane runs only the cross-platform tests
+# on macOS to catch any path/encoding/threading issues that would only
+# surface there. The mac-specific marker (`pytest -m mac`) is reserved
+# for sibling-repo integration tests; this repo has none yet.
+
+on:
+  push:
+    branches: [main, "v0.*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-on-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[all]" pytest
+      - run: pytest tests/ -v --tb=short
+      # When the sibling repo's mac-only tests are vendored or referenced
+      # here, switch to: pytest tests/ -m "mac or not mac" -v --tb=short
