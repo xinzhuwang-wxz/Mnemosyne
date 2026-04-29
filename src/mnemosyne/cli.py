@@ -149,10 +149,24 @@ def search(
     table.add_column("ID")
     table.add_column("Path")
     table.add_column("Content")
-    for r in results:
-        rank_str = f"{r.get('rank', r.get('combined', '-'))}"
-        if isinstance(rank_str, float):
-            rank_str = f"{rank_str:.2f}"
+
+    # Normalize ranks for display (FTS5 BM25 is negative-better, so invert)
+    ranks = [r.get("rank", r.get("combined", 0)) or 0 for r in results]
+    if ranks:
+        min_r, max_r = min(ranks), max(ranks)
+        span = max_r - min_r if max_r != min_r else 1.0
+    else:
+        min_r, max_r, span = 0, 1, 1.0
+
+    for i, r in enumerate(results):
+        raw = r.get("rank", r.get("combined", 0)) or 0
+        # Normalize 0-1, invert because FTS5 BM25 rank is lower (more negative) = better
+        if span > 0:
+            score = 1.0 - ((raw - min_r) / span)
+        else:
+            score = 1.0
+        star = "★" if i == 0 else " "
+        rank_str = f"{star} {score:.2f}"
         table.add_row(rank_str, r["id"][:13], r["path"], (r.get("content", "") or "")[:120])
     console.print(table)
 
