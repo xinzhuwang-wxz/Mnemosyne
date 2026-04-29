@@ -638,6 +638,36 @@ def eval_cmd(
     subprocess.run(args, check=True)
 
 
+# ─── migrate ───────────────────────────────────────────────────────────
+
+migrate_app = typer.Typer(
+    name="migrate",
+    help="Port a sibling memory store into Mnemosyne (OpenChronicle, ...).",
+    no_args_is_help=True,
+)
+app.add_typer(migrate_app, name="migrate")
+
+
+@migrate_app.command("from-openchronicle")
+@_handle_errors
+def migrate_from_oc(
+    path: str = typer.Argument(..., help="OpenChronicle root (e.g. ~/.openchronicle)"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Plan only; don't write."),
+):
+    """Port an OpenChronicle store into the active Mnemosyne store."""
+    from mnemosyne.migrate.openchronicle import run as _run
+
+    m = _get_mnemosyne()
+    report = _run(Path(path).expanduser(), dry_run=dry_run, mnemosyne=m)
+    console.print(report.summary())
+    if report.skipped_invalid_prefix:
+        console.print(
+            f"\n[yellow]{len(report.skipped_invalid_prefix)} file(s) skipped for invalid prefix:[/yellow]"
+        )
+        for name in report.skipped_invalid_prefix:
+            console.print(f"  • {name}")
+
+
 # ─── sources ───────────────────────────────────────────────────────────
 
 sources_app = typer.Typer(
