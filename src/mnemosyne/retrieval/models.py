@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -60,7 +60,7 @@ class ScoredEntry(BaseModel):
     id: str = Field(description="Unique memory identifier")
     path: str = Field(description="File path or logical path of the memory")
     content: str = Field(default="", description="Memory content / snippet")
-    timestamp: Optional[datetime] = Field(
+    timestamp: datetime | None = Field(
         default=None, description="Creation or modification timestamp"
     )
     scores: ScoreBreakdown = Field(
@@ -80,9 +80,7 @@ class RetrievalResult(BaseModel):
         default_factory=list, description="Ranked list of retrieved entries"
     )
     strategy: str = Field(description="Retrieval strategy used")
-    latency_ms: float = Field(
-        default=0.0, description="Total retrieval latency in milliseconds"
-    )
+    latency_ms: float = Field(default=0.0, description="Total retrieval latency in milliseconds")
     metadata: dict[str, Any] = Field(
         default_factory=dict, description="Open metadata dict for extension points"
     )

@@ -17,12 +17,11 @@ import functools
 import json
 import sys
 from pathlib import Path
-from typing import Optional
 
 import typer
 from rich.console import Console
-from rich.table import Table
 from rich.panel import Panel
+from rich.table import Table
 
 from mnemosyne.errors import MnemosyneError
 
@@ -36,6 +35,7 @@ console = Console()
 
 def _handle_errors(fn):
     """Wrap a typer command so MnemosyneError subclasses map to exit codes."""
+
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         try:
@@ -48,15 +48,18 @@ def _handle_errors(fn):
         except Exception as exc:  # noqa: BLE001
             console.print(f"[red]Internal error:[/red] {exc}")
             raise typer.Exit(2)
+
     return wrapper
 
 
 def _get_mnemosyne():
     from mnemosyne import Mnemosyne
+
     return Mnemosyne()
 
 
 # ─── write ──────────────────────────────────────────────────────────────
+
 
 @app.command()
 @_handle_errors
@@ -64,7 +67,7 @@ def write(
     path: str = typer.Option(..., "--path", "-p"),
     content: str = typer.Option(..., "--content", "-c"),
     tags: str = typer.Option("", "--tags", "-t", help="Comma-separated tags"),
-    description: Optional[str] = typer.Option(None, "--description", "-d"),
+    description: str | None = typer.Option(None, "--description", "-d"),
     source: str = typer.Option("manual", "--source", "-s"),
     confidence: float = typer.Option(1.0, "--confidence", min=0.0, max=1.0),
 ):
@@ -72,8 +75,14 @@ def write(
     m = _get_mnemosyne()
     tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
     try:
-        entry_id = m.write(path, content, tags=tag_list, source=source,
-                          confidence=confidence, description=description)
+        entry_id = m.write(
+            path,
+            content,
+            tags=tag_list,
+            source=source,
+            confidence=confidence,
+            description=description,
+        )
         console.print(f"[green]✓[/green] Written: {path} (id: {entry_id})")
     except ValueError as e:
         console.print(f"[red]Error:[/red] {e}")
@@ -81,6 +90,7 @@ def write(
 
 
 # ─── read ───────────────────────────────────────────────────────────────
+
 
 @app.command()
 @_handle_errors
@@ -101,15 +111,17 @@ def read(
         return
 
     console.print(Panel(f"[bold]{path}[/bold] — {result['description']}"))
-    console.print(f"Tags: {', '.join(result['tags'])} | Entries: {result['entry_count']} | Status: {result['status']}")
+    console.print(
+        f"Tags: {', '.join(result['tags'])} | Entries: {result['entry_count']} | Status: {result['status']}"
+    )
     console.print()
     for e in result["entries"]:
         sid = e.get("superseded_by", "")
         strike = " [dim](superseded)[/dim]" if sid else ""
         console.print(f"[dim][{e['timestamp']}][/dim] [bold]#{e['id'][:13]}[/bold]{strike}")
         if e["tags"]:
-            console.print(f"  [cyan]{' '.join('#'+t for t in e['tags'])}[/cyan]")
-        body = e['body']
+            console.print(f"  [cyan]{' '.join('#' + t for t in e['tags'])}[/cyan]")
+        body = e["body"]
         if body.startswith("~~"):
             body = f"[dim]{body}[/dim]"
         console.print(f"  {body}")
@@ -119,6 +131,7 @@ def read(
 
 
 # ─── search ─────────────────────────────────────────────────────────────
+
 
 @app.command()
 @_handle_errors
@@ -137,6 +150,7 @@ def search(
     kwargs = {"top_k": top_k, "strategy": strategy}
     if source_filter:
         from mnemosyne.retrieval.predicates import SourceIs
+
         kwargs["predicates"] = [SourceIs(source_filter)]
     if max_tokens > 0:
         kwargs["max_tokens"] = max_tokens
@@ -182,15 +196,20 @@ def search(
         star = "★" if i == 0 else " "
         rank_str = f"{star} {score:.2f}"
         if max_tokens > 0:
-            table.add_row(rank_str, r["id"][:13], r["path"],
-                          (r.get("content", "") or "")[:120],
-                          r.get("tier_used", "L2"))
+            table.add_row(
+                rank_str,
+                r["id"][:13],
+                r["path"],
+                (r.get("content", "") or "")[:120],
+                r.get("tier_used", "L2"),
+            )
         else:
             table.add_row(rank_str, r["id"][:13], r["path"], (r.get("content", "") or "")[:120])
     console.print(table)
 
 
 # ─── list ───────────────────────────────────────────────────────────────
+
 
 @app.command(name="list")
 @_handle_errors
@@ -214,12 +233,14 @@ def list_files(json_output: bool = typer.Option(False, "--json", "-j")):
     table.add_column("Updated")
     table.add_column("Description")
     for f in files:
-        table.add_row(f["path"], str(f["entry_count"]), f["status"],
-                     f["updated"], f["description"][:60])
+        table.add_row(
+            f["path"], str(f["entry_count"]), f["status"], f["updated"], f["description"][:60]
+        )
     console.print(table)
 
 
 # ─── rebuild-index ──────────────────────────────────────────────────────
+
 
 @app.command(name="rebuild-index")
 @_handle_errors
@@ -232,12 +253,13 @@ def rebuild_index():
 
 # ─── status ─────────────────────────────────────────────────────────────
 
+
 @app.command()
 @_handle_errors
 def status():
     """Show Mnemosyne store status."""
-    from mnemosyne.paths import root, memory_dir, index_db
     from mnemosyne.config import load as load_config
+    from mnemosyne.paths import index_db, memory_dir, root
 
     cfg = load_config()
     info = Table(title="Mnemosyne Status")
@@ -246,7 +268,14 @@ def status():
 
     info.add_row("Version", __import__("mnemosyne").__version__)
     info.add_row("Store Root", str(root()))
-    info.add_row("Config", str(root().parent / "config.toml" if (root().parent / "config.toml").exists() else "defaults"))
+    info.add_row(
+        "Config",
+        str(
+            root().parent / "config.toml"
+            if (root().parent / "config.toml").exists()
+            else "defaults"
+        ),
+    )
     info.add_row("Retrieval Strategy", cfg.retrieval.strategy)
     info.add_row("MCP Server", f"enabled={cfg.mcp.enabled}, port={cfg.mcp.port}")
 
@@ -265,6 +294,7 @@ def status():
 
 # ─── index ──────────────────────────────────────────────────────────────
 
+
 @app.command()
 @_handle_errors
 def index(json_output: bool = typer.Option(False, "--json", "-j")):
@@ -281,6 +311,7 @@ def index(json_output: bool = typer.Option(False, "--json", "-j")):
 
 # ─── rebuild-memory-index ───────────────────────────────────────────────
 
+
 @app.command(name="rebuild-memory-index")
 @_handle_errors
 def rebuild_memory_index():
@@ -292,23 +323,29 @@ def rebuild_memory_index():
 
 # ─── compact ────────────────────────────────────────────────────────────
 
+
 @app.command()
 @_handle_errors
 def compact():
     """Compact memory files (merge old entries)."""
     from mnemosyne.compact import compact_all
+
     stats = compact_all()
-    console.print(f"[green]✓[/green] Compacted: {stats.entries_before} → {stats.entries_after} entries "
-                  f"({stats.tokens_saved} tokens saved)")
+    console.print(
+        f"[green]✓[/green] Compacted: {stats.entries_before} → {stats.entries_after} entries "
+        f"({stats.tokens_saved} tokens saved)"
+    )
 
 
 # ─── extract ────────────────────────────────────────────────────────────
 
+
 @app.command()
 @_handle_errors
 def extract(
-    messages_file: str = typer.Option(..., "--messages-file", "-f",
-                                       help="JSON file with OpenAI-format messages"),
+    messages_file: str = typer.Option(
+        ..., "--messages-file", "-f", help="JSON file with OpenAI-format messages"
+    ),
     json_output: bool = typer.Option(False, "--json", "-j"),
 ):
     """Extract memories from conversation messages (LLM-powered)."""
@@ -319,11 +356,24 @@ def extract(
     results = extractor.extract(messages)
 
     if json_output:
-        console.print(json.dumps([{
-            "category": r.category, "path": r.path, "content": r.content,
-            "tags": r.tags, "action": r.action, "confidence": r.confidence,
-            "reason": r.reason,
-        } for r in results], ensure_ascii=False, indent=2))
+        console.print(
+            json.dumps(
+                [
+                    {
+                        "category": r.category,
+                        "path": r.path,
+                        "content": r.content,
+                        "tags": r.tags,
+                        "action": r.action,
+                        "confidence": r.confidence,
+                        "reason": r.reason,
+                    }
+                    for r in results
+                ],
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return
 
     if not results:
@@ -337,11 +387,12 @@ def extract(
         console.print(f"{icon} [{r.action}] [bold]{r.path}[/bold] ({r.confidence:.0%})")
         console.print(f"   {r.content}")
         if r.tags:
-            console.print(f"   [cyan]{' '.join('#'+t for t in r.tags)}[/cyan]")
+            console.print(f"   [cyan]{' '.join('#' + t for t in r.tags)}[/cyan]")
         console.print()
 
 
 # ─── diff ───────────────────────────────────────────────────────────────
+
 
 @app.command()
 @_handle_errors
@@ -349,6 +400,7 @@ def diff():
     """Show structured diff of memory store working tree vs HEAD."""
     from mnemosyne.paths import root
     from mnemosyne.store import git as git_store
+
     if not git_store.is_available(root()):
         console.print("[yellow]No git repo at store root.[/yellow]")
         raise typer.Exit(0)
@@ -377,6 +429,7 @@ def diff():
 
 # ─── commit ─────────────────────────────────────────────────────────────
 
+
 @app.command()
 @_handle_errors
 def commit(
@@ -386,12 +439,14 @@ def commit(
     """Commit memory changes (must use 'memory: ' prefix)."""
     from mnemosyne.paths import root
     from mnemosyne.store import git as git_store
+
     paths_list = [p.strip() for p in paths.split(",") if p.strip()] if paths else None
     sha = git_store.commit(root(), message, paths=paths_list)
     console.print(f"[green]✓[/green] {sha[:8]}: {message}")
 
 
 # ─── log ────────────────────────────────────────────────────────────────
+
 
 @app.command(name="log")
 @_handle_errors
@@ -402,15 +457,19 @@ def git_log(
     """Show parsed memory commit log."""
     from mnemosyne.paths import root
     from mnemosyne.store import git as git_store
+
     entries = git_store.log(root(), path=path, limit=limit)
     if not entries:
         console.print("[dim]No commits.[/dim]")
         return
     for e in entries:
-        console.print(f"[dim]{e.timestamp}[/dim] [bold]{e.sha[:8]}[/bold] [cyan]{e.kind:10}[/cyan] {e.message}")
+        console.print(
+            f"[dim]{e.timestamp}[/dim] [bold]{e.sha[:8]}[/bold] [cyan]{e.kind:10}[/cyan] {e.message}"
+        )
 
 
 # ─── fsck ───────────────────────────────────────────────────────────────
+
 
 @app.command()
 @_handle_errors
@@ -429,6 +488,7 @@ def fsck():
 
 # ─── export ─────────────────────────────────────────────────────────────
 
+
 @app.command()
 @_handle_errors
 def export(target_dir: str = typer.Argument(...)):
@@ -440,16 +500,19 @@ def export(target_dir: str = typer.Argument(...)):
 
 # ─── warm-tiers ─────────────────────────────────────────────────────────
 
+
 @app.command(name="warm-tiers")
 @_handle_errors
 def warm_tiers():
     """Pre-generate L0/L1 tier files for every entry."""
     from mnemosyne import tiers
+
     l0, l1 = tiers.warm_all()
     console.print(f"[green]✓[/green] generated {l0} L0 + {l1} L1 tier files")
 
 
 # ─── reindex ────────────────────────────────────────────────────────────
+
 
 @app.command()
 @_handle_errors
@@ -462,6 +525,7 @@ def reindex(from_markdown: bool = typer.Option(True, "--from-markdown")):
 
 # ─── bootstrap ──────────────────────────────────────────────────────────
 
+
 @app.command()
 @_handle_errors
 def bootstrap(
@@ -471,6 +535,7 @@ def bootstrap(
     """Print a token-budgeted bootstrap prompt for agent system messages."""
     _get_mnemosyne()  # ensure store is configured
     from mnemosyne import context as _ctx
+
     prompt = _ctx.bootstrap(budget_tokens=budget)
     if json_output:
         console.print_json(data={"prompt": prompt, "budget_tokens": budget})
@@ -479,6 +544,7 @@ def bootstrap(
 
 
 # ─── expand ─────────────────────────────────────────────────────────────
+
 
 @app.command()
 @_handle_errors
@@ -489,6 +555,7 @@ def expand(
     """Expand an entry to the given tier (L0/L1/L2)."""
     _get_mnemosyne()  # ensure store is configured
     from mnemosyne import context as _ctx
+
     text = _ctx.expand(entry_id, tier=tier)
     console.print(text)
 
@@ -504,6 +571,7 @@ def relate(
     """Add a typed relation between two memory entries."""
     _get_mnemosyne()  # ensure store configured
     from mnemosyne import relations
+
     rel = relations.add_relation(source_id, target_id, rel_type=rel_type, reason=reason)
     console.print(f"[green]✓[/green] {rel.source_id} -[{rel.rel_type}]-> {rel.target_id}")
 
@@ -514,14 +582,17 @@ def why(query: str = typer.Argument(...)):
     """Show evidence chain for a memory query (provenance debugging)."""
     _get_mnemosyne()  # ensure store configured
     from mnemosyne import provenance as _prov
+
     links = _prov.why(query, top_k=3)
     if not links:
         console.print("[dim]No evidence found.[/dim]")
         return
     for link in links:
-        console.print(f"[bold]→[/bold] [cyan]{link.matched_entry.path}[/cyan] "
-                      f"#{link.matched_entry.id[:13]} "
-                      f"[dim]({link.confidence:.0%})[/dim]")
+        console.print(
+            f"[bold]→[/bold] [cyan]{link.matched_entry.path}[/cyan] "
+            f"#{link.matched_entry.id[:13]} "
+            f"[dim]({link.confidence:.0%})[/dim]"
+        )
         console.print(f"  {link.matched_entry.body[:200]}")
         if link.evidence_chain:
             console.print(f"  [dim]chain ({len(link.evidence_chain)}):[/dim]")
@@ -538,6 +609,7 @@ def as_of_cmd(
     """Show memory state as of a given date (git-based)."""
     _get_mnemosyne()
     from mnemosyne import provenance as _prov
+
     snap = _prov.as_of(date, allow_degraded=allow_degraded)
     mode = "degraded (timestamp filter)" if snap.degraded else f"git@{snap.sha[:8]}"
     console.print(f"[bold]Snapshot @ {date}[/bold] [dim]({mode})[/dim]")
@@ -553,8 +625,16 @@ def eval_cmd(
 ):
     """Run retrieval eval harness on the seed corpus."""
     import subprocess
-    args = [sys.executable, "-m", "tests.retrieval_eval.bench",
-            "--strategies", strategies, "--top-k", str(top_k)]
+
+    args = [
+        sys.executable,
+        "-m",
+        "tests.retrieval_eval.bench",
+        "--strategies",
+        strategies,
+        "--top-k",
+        str(top_k),
+    ]
     subprocess.run(args, check=True)
 
 

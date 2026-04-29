@@ -73,19 +73,21 @@ def bootstrap(
         conn = _fts.connect()
         try:
             rows = conn.execute(
-                "SELECT memory_id, access_count FROM access_log "
-                "ORDER BY access_count DESC LIMIT ?", (include_hot,),
+                "SELECT memory_id, access_count FROM access_log ORDER BY access_count DESC LIMIT ?",
+                (include_hot,),
             ).fetchall()
         finally:
             conn.close()
         if rows:
             hot_text = "\n## High-attention\n\n"
             from . import tiers as _tiers_mod
+
             for memory_id, _count_attr in rows:
                 conn2 = _fts.connect()
                 try:
                     erow = conn2.execute(
-                        "SELECT path, content FROM entries WHERE id = ?", (memory_id,),
+                        "SELECT path, content FROM entries WHERE id = ?",
+                        (memory_id,),
                     ).fetchone()
                 finally:
                     conn2.close()
@@ -123,15 +125,18 @@ def bootstrap(
 def expand(entry_id: str, tier: str = "L1") -> str:
     """Return the requested tier of *entry_id*.  Generates lazily if missing."""
     from . import tiers as _tiers_mod
+
     conn = _fts.connect()
     try:
         row = conn.execute(
-            "SELECT content FROM entries WHERE id = ?", (entry_id,),
+            "SELECT content FROM entries WHERE id = ?",
+            (entry_id,),
         ).fetchone()
     finally:
         conn.close()
     if row is None:
         from .errors import RecoverableError
+
         raise RecoverableError(f"entry not found: {entry_id}")
     body = row[0] or ""
     tier = tier.upper()

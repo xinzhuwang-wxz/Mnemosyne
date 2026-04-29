@@ -47,6 +47,7 @@ class FatalError(MnemosyneError):
 
 # Specific subclasses used across the codebase.
 
+
 class GitNotAvailable(DegradedError):
     """git binary missing or repo not initialized."""
 

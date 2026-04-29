@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Optional
 
-from . import paths, relations as _rel
+from . import paths
+from . import relations as _rel
 from .errors import GitNotAvailable
-from .store import files as _files, fts as _fts, git as _git_store
+from .store import files as _files
+from .store import fts as _fts
+from .store import git as _git_store
 
 logger = logging.getLogger("mnemosyne.provenance")
 
@@ -27,7 +29,7 @@ class ProvenanceEntry:
     timestamp: str
     path: str
     body: str
-    superseded_by: Optional[str] = None
+    superseded_by: str | None = None
     source: str = "manual"
     confidence: float = 1.0
 
@@ -36,8 +38,8 @@ class ProvenanceEntry:
 class ProvenanceTree:
     entry: ProvenanceEntry
     supersedes_chain: list[ProvenanceEntry] = field(default_factory=list)
-    derived_from: list["ProvenanceTree"] = field(default_factory=list)
-    references: list["ProvenanceTree"] = field(default_factory=list)
+    derived_from: list[ProvenanceTree] = field(default_factory=list)
+    references: list[ProvenanceTree] = field(default_factory=list)
 
 
 @dataclass
@@ -86,12 +88,14 @@ def why(query: str, *, top_k: int = 3) -> list[EvidenceLink]:
             logger.debug("provenance walk failed for %s: %s", hit.id, exc)
             continue
         original = tree.supersedes_chain[-1] if tree.supersedes_chain else tree.entry
-        links.append(EvidenceLink(
-            matched_entry=tree.entry,
-            evidence_chain=tree.supersedes_chain,
-            original_source_entry=original,
-            confidence=tree.entry.confidence,
-        ))
+        links.append(
+            EvidenceLink(
+                matched_entry=tree.entry,
+                evidence_chain=tree.supersedes_chain,
+                original_source_entry=original,
+                confidence=tree.entry.confidence,
+            )
+        )
     return links
 
 
@@ -123,47 +127,64 @@ def as_of(date_iso: str, *, allow_degraded: bool = False) -> MemorySnapshot:
 # ── Internal helpers ──────────────────────────────────────────────
 
 
-def _entry_lookup(entry_id: str) -> Optional[ProvenanceEntry]:
+def _entry_lookup(entry_id: str) -> ProvenanceEntry | None:
     """Find an entry in markdown by id; returns ProvenanceEntry or None."""
     for path in _files.list_memory_files():
         parsed = _files.read_file(path)
         for e in parsed.entries:
             if e.id == entry_id:
                 return ProvenanceEntry(
-                    id=e.id, timestamp=e.timestamp, path=path.name,
-                    body=e.body, superseded_by=e.superseded_by,
-                    source=e.source, confidence=e.confidence,
+                    id=e.id,
+                    timestamp=e.timestamp,
+                    path=path.name,
+                    body=e.body,
+                    superseded_by=e.superseded_by,
+                    source=e.source,
+                    confidence=e.confidence,
                 )
     return None
 
 
-def _find_predecessor(entry_id: str) -> Optional[ProvenanceEntry]:
+def _find_predecessor(entry_id: str) -> ProvenanceEntry | None:
     """Find the entry that *entry_id* superseded (its superseded_by points back)."""
     for path in _files.list_memory_files():
         parsed = _files.read_file(path)
         for e in parsed.entries:
             if e.superseded_by == entry_id:
                 return ProvenanceEntry(
-                    id=e.id, timestamp=e.timestamp, path=path.name,
-                    body=e.body, superseded_by=e.superseded_by,
-                    source=e.source, confidence=e.confidence,
+                    id=e.id,
+                    timestamp=e.timestamp,
+                    path=path.name,
+                    body=e.body,
+                    superseded_by=e.superseded_by,
+                    source=e.source,
+                    confidence=e.confidence,
                 )
     return None
 
 
-def _build_tree(entry_id: str, *, depth: int, max_depth: int,
-                seen: set[str]) -> ProvenanceTree:
+def _build_tree(entry_id: str, *, depth: int, max_depth: int, seen: set[str]) -> ProvenanceTree:
     if entry_id in seen or depth > max_depth:
-        return ProvenanceTree(entry=ProvenanceEntry(
-            id=entry_id, timestamp="", path="", body="(cycle/depth-cap)",
-        ))
+        return ProvenanceTree(
+            entry=ProvenanceEntry(
+                id=entry_id,
+                timestamp="",
+                path="",
+                body="(cycle/depth-cap)",
+            )
+        )
     seen.add(entry_id)
 
     entry = _entry_lookup(entry_id)
     if entry is None:
-        return ProvenanceTree(entry=ProvenanceEntry(
-            id=entry_id, timestamp="", path="", body="(not found)",
-        ))
+        return ProvenanceTree(
+            entry=ProvenanceEntry(
+                id=entry_id,
+                timestamp="",
+                path="",
+                body="(not found)",
+            )
+        )
     tree = ProvenanceTree(entry=entry)
 
     # Walk supersede chain backward
@@ -179,8 +200,7 @@ def _build_tree(entry_id: str, *, depth: int, max_depth: int,
     try:
         for rel in _rel.get_relations(entry_id, direction="incoming"):
             if rel.rel_type in ("derived_from", "references"):
-                sub = _build_tree(rel.source_id, depth=depth + 1,
-                                  max_depth=max_depth, seen=seen)
+                sub = _build_tree(rel.source_id, depth=depth + 1, max_depth=max_depth, seen=seen)
                 if rel.rel_type == "derived_from":
                     tree.derived_from.append(sub)
                 else:

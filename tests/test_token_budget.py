@@ -4,6 +4,7 @@
 def test_max_tokens_none_returns_default(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
     for i in range(5):
         m.write(f"user-x{i}.md", f"alpha content {i}", description=f"t{i}")
@@ -13,8 +14,10 @@ def test_max_tokens_none_returns_default(tmp_path, monkeypatch):
 
 def test_max_tokens_respected(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
-    from mnemosyne import Mnemosyne
     import tiktoken
+
+    from mnemosyne import Mnemosyne
+
     enc = tiktoken.get_encoding("cl100k_base")
     m = Mnemosyne()
     for i in range(20):
@@ -28,6 +31,7 @@ def test_max_tokens_respected(tmp_path, monkeypatch):
 def test_tier_used_field_present(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
     m.write("user-x.md", "alpha beta gamma", description="t")
     results = m.search("alpha", max_tokens=100)
@@ -39,6 +43,7 @@ def test_tier_used_field_present(tmp_path, monkeypatch):
 def test_max_tokens_zero_returns_empty(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
     m.write("user-x.md", "hello", description="t")
     r = m.search("hello", max_tokens=0)
@@ -51,6 +56,7 @@ def test_max_tokens_huge_returns_full(tmp_path, monkeypatch):
     """Budget much larger than corpus → all top-K returned with L1."""
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
     for i in range(3):
         m.write(f"user-x{i}.md", f"alpha {i}", description=f"t{i}")

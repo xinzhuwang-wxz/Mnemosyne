@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 import pydantic
 
@@ -128,7 +127,7 @@ def _load_json_sidecar(store_root: Path) -> dict:
     if not path.exists():
         return {}
     try:
-        with open(path, "r") as fh:
+        with open(path) as fh:
             return json.load(fh)
     except (json.JSONDecodeError, OSError):
         return {}
@@ -144,9 +143,7 @@ def _save_json_sidecar(store_root: Path, data: dict) -> None:
     tmp.replace(path)
 
 
-def _sync_json_for_memory(
-    conn, store_root: Path, memory_id: str
-) -> None:
+def _sync_json_for_memory(conn, store_root: Path, memory_id: str) -> None:
     """Rebuild the JSON sidecar entry for a single *memory_id* from SQLite."""
     data = _load_json_sidecar(store_root)
 
@@ -232,7 +229,7 @@ def add_relation(
     Relation
         The newly created relation.
     """
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     conn = _get_conn(read_only=False)
     cfg = _db.get_config()
     store_root = cfg.store_root
@@ -284,10 +281,7 @@ def get_relations(
     list[Relation]
     """
     if direction not in ("outgoing", "incoming", "both"):
-        raise ValueError(
-            f"Invalid direction {direction!r}. "
-            f"Use 'outgoing', 'incoming', or 'both'."
-        )
+        raise ValueError(f"Invalid direction {direction!r}. Use 'outgoing', 'incoming', or 'both'.")
 
     conn = _get_conn(read_only=True)
     if conn is None:
@@ -331,7 +325,7 @@ def get_relations(
 def get_related(
     memory_id: str,
     *,
-    rel_type: Optional[str] = None,
+    rel_type: str | None = None,
 ) -> list[str]:
     """Return the IDs of all memories related to *memory_id*.
 
@@ -375,7 +369,7 @@ def get_related(
         conn.close()
 
 
-def expand(memory_id: str, *, depth: int = 1, rel_type: Optional[str] = None) -> list[str]:
+def expand(memory_id: str, *, depth: int = 1, rel_type: str | None = None) -> list[str]:
     """Return memory ids reachable from *memory_id* within *depth* hops.
 
     BFS over the relation graph with cycle detection.  Excludes the
@@ -440,7 +434,7 @@ def delete_relation(
     source_id: str,
     target_id: str,
     *,
-    rel_type: Optional[str] = None,
+    rel_type: str | None = None,
 ) -> int:
     """Delete relations between *source_id* and *target_id*.
 

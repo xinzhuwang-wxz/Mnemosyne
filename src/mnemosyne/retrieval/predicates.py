@@ -20,8 +20,7 @@ class Predicate(Protocol):
     protocol — no subclassing required.
     """
 
-    def __call__(self, result: dict) -> bool:
-        ...
+    def __call__(self, result: dict) -> bool: ...
 
 
 class SourceIs:

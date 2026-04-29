@@ -20,14 +20,13 @@ from __future__ import annotations
 
 import sqlite3
 import time
-from concurrent.futures import Future, ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 from mnemosyne.hotness import compute_hotness
 from mnemosyne.retrieval.models import RetrievalResult, ScoreBreakdown, ScoredEntry
-from mnemosyne.retrieval.vector import SimpleVectorIndex, _NUMPY_AVAILABLE
+from mnemosyne.retrieval.vector import SimpleVectorIndex
 from mnemosyne.store.fts import search as fts_search
 
 # ---------------------------------------------------------------------------
@@ -38,6 +37,7 @@ from mnemosyne.store.fts import search as fts_search
 def _budget_fill(results: list[ScoredEntry], max_tokens: int) -> list[ScoredEntry]:
     """Greedy fill: top hits get L1; descend to L0 when budget tight."""
     from .. import tiers
+
     used = 0
     out: list[ScoredEntry] = []
     for entry in results:
@@ -64,9 +64,7 @@ def _budget_fill(results: list[ScoredEntry], max_tokens: int) -> list[ScoredEntr
 # ---------------------------------------------------------------------------
 
 
-def _normalize_scores(
-    entries: list[ScoredEntry], attr: str
-) -> list[ScoredEntry]:
+def _normalize_scores(entries: list[ScoredEntry], attr: str) -> list[ScoredEntry]:
     """Min-max normalise a score attribute across entries in-place.
 
     Returns the same list (mutated).
@@ -123,8 +121,8 @@ class HybridRetriever:
     def __init__(
         self,
         db_path: str | Path,
-        vector_index: Optional[SimpleVectorIndex] = None,
-        weights: Optional[dict[str, float]] = None,
+        vector_index: SimpleVectorIndex | None = None,
+        weights: dict[str, float] | None = None,
         hotness_half_life_days: float = 30.0,
     ) -> None:
         self._db_path = str(db_path)
@@ -151,12 +149,12 @@ class HybridRetriever:
         query: str,
         strategy: str = "hybrid",
         top_k: int = 10,
-        path_filter: Optional[str] = None,
-        since: Optional[str] = None,
-        until: Optional[str] = None,
+        path_filter: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
         context=None,
         expand_relations: int = 0,
-        max_tokens: Optional[int] = None,
+        max_tokens: int | None = None,
     ) -> RetrievalResult:
         """Execute a retrieval operation using the specified strategy.
 
@@ -193,8 +191,7 @@ class HybridRetriever:
             results = self._search_recent(query, top_k, path_filter, since, until)
         else:
             raise ValueError(
-                f"Unknown strategy: {strategy!r}. "
-                f"Expected one of: bm25, vector, hybrid, recent"
+                f"Unknown strategy: {strategy!r}. Expected one of: bm25, vector, hybrid, recent"
             )
 
         # Re-rank: assign final rank positions
@@ -217,6 +214,7 @@ class HybridRetriever:
         # Relation expansion
         if expand_relations > 0:
             from .. import relations as _rel
+
             decay = self._weights.get("relation_decay", 0.7)
             primary_ids = {e.id for e in results}
             neighbor_entries: list[ScoredEntry] = []
@@ -235,7 +233,7 @@ class HybridRetriever:
                         ).fetchone()
                         if not row:
                             continue
-                        penalty = decay ** expand_relations
+                        penalty = decay**expand_relations
                         neighbor = ScoredEntry(
                             id=row["id"],
                             path=row["path"],
@@ -266,7 +264,7 @@ class HybridRetriever:
             latency_ms=latency_ms,
         )
 
-        if context is not None and hasattr(result, 'metadata'):
+        if context is not None and hasattr(result, "metadata"):
             result.metadata["search_context"] = {
                 k: v for k, v in vars(context).items() if v is not None
             }
@@ -281,14 +279,14 @@ class HybridRetriever:
         self,
         query: str,
         top_k: int,
-        path_filter: Optional[str],
-        since: Optional[str],
-        until: Optional[str],
+        path_filter: str | None,
+        since: str | None,
+        until: str | None,
     ) -> list[ScoredEntry]:
         """Pure BM25 keyword search via the store FTS5 ``entries`` table."""
         conn = self._connect()
         try:
-            path_patterns: Optional[list[str]] = None
+            path_patterns: list[str] | None = None
             if path_filter is not None:
                 # Convert LIKE wildcards (% → *, _ → ?) for GLOB
                 path_patterns = [path_filter.replace("%", "*").replace("_", "?")]
@@ -360,9 +358,9 @@ class HybridRetriever:
         self,
         query: str,  # kept for interface consistency, not used
         top_k: int,
-        path_filter: Optional[str],
-        since: Optional[str],
-        until: Optional[str],
+        path_filter: str | None,
+        since: str | None,
+        until: str | None,
     ) -> list[ScoredEntry]:
         """Most-recent entries (with optional filters)."""
         conn = self._connect()
@@ -377,9 +375,9 @@ class HybridRetriever:
         self,
         query: str,
         top_k: int,
-        path_filter: Optional[str],
-        since: Optional[str],
-        until: Optional[str],
+        path_filter: str | None,
+        since: str | None,
+        until: str | None,
     ) -> list[ScoredEntry]:
         """Fused hybrid search: BM25 + vector + hotness."""
         bm25_results: list[ScoredEntry] = []
@@ -391,11 +389,9 @@ class HybridRetriever:
                 self._search_bm25, query, top_k * 3, path_filter, since, until
             )
 
-            vector_future: Optional[Future[list[ScoredEntry]]] = None
+            vector_future: Future[list[ScoredEntry]] | None = None
             if self._vector_index is not None:
-                vector_future = executor.submit(
-                    self._search_vector, query, top_k * 3
-                )
+                vector_future = executor.submit(self._search_vector, query, top_k * 3)
 
             bm25_results = bm25_future.result()
 
@@ -432,8 +428,7 @@ class HybridRetriever:
                     ids,
                 ).fetchall()
                 lookup: dict[str, tuple[int, str]] = {
-                    r["memory_id"]: (r["access_count"], r["last_access"])
-                    for r in rows
+                    r["memory_id"]: (r["access_count"], r["last_access"]) for r in rows
                 }
                 for entry in merged_list:
                     info = lookup.get(entry.id)
@@ -475,7 +470,7 @@ class HybridRetriever:
     def recall_recent(
         self,
         limit: int = 20,
-        prefix_filter: Optional[str] = None,
+        prefix_filter: str | None = None,
     ) -> RetrievalResult:
         """Return the most recently indexed memory entries.
 
@@ -493,15 +488,13 @@ class HybridRetriever:
         """
         t0 = time.perf_counter()
 
-        prefixes: Optional[list[str]] = None
+        prefixes: list[str] | None = None
         if prefix_filter:
             prefixes = [p.strip() for p in prefix_filter.split(",") if p.strip()]
 
         conn = self._connect()
         try:
-            entries = self._query_recent(
-                conn, limit=limit, prefix_list=prefixes
-            )
+            entries = self._query_recent(conn, limit=limit, prefix_list=prefixes)
         finally:
             conn.close()
 
@@ -522,10 +515,10 @@ class HybridRetriever:
         self,
         conn: sqlite3.Connection,
         limit: int,
-        path_filter: Optional[str] = None,
-        prefix_list: Optional[list[str]] = None,
-        since: Optional[str] = None,
-        until: Optional[str] = None,
+        path_filter: str | None = None,
+        prefix_list: list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
     ) -> list[ScoredEntry]:
         """Internal: query the entries table for recent entries."""
         clauses: list[str] = ["superseded = 0"]
@@ -602,9 +595,7 @@ class HybridRetriever:
 
         conn = self._connect()
         try:
-            entries = self._query_recent(
-                conn, limit=tail_n, path_filter=path
-            )
+            entries = self._query_recent(conn, limit=tail_n, path_filter=path)
         finally:
             conn.close()
 
@@ -632,7 +623,7 @@ class HybridRetriever:
         or agent, so future searches can boost frequently/recently accessed
         entries.
         """
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M")
         conn = self._connect()
         try:
             conn.execute(
@@ -647,7 +638,7 @@ class HybridRetriever:
 
     def track_access_batch(self, memory_ids: list[str]) -> None:
         """Record access for multiple memory IDs at once."""
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M")
         conn = self._connect()
         try:
             conn.execute("BEGIN")

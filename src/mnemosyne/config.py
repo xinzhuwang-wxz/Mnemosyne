@@ -6,11 +6,9 @@ Config file: ~/.mnemosyne/config.toml  (override with MNEMOSYNE_CONFIG)
 from __future__ import annotations
 
 import os
-import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from . import paths
 
@@ -26,8 +24,8 @@ class ModelConfig:
 
 @dataclass
 class StoreConfig:
-    memory_dir: str = ""          # defaults to paths.memory_dir()
-    db_path: str = ""             # defaults to paths.index_db()
+    memory_dir: str = ""  # defaults to paths.memory_dir()
+    db_path: str = ""  # defaults to paths.index_db()
     soft_limit_tokens: int = 20_000
     hard_limit_tokens: int = 50_000
 
@@ -35,7 +33,7 @@ class StoreConfig:
 @dataclass
 class RetrievalConfig:
     default_top_k: int = 10
-    strategy: str = "auto"        # bm25 | vector | hybrid | recent | auto
+    strategy: str = "auto"  # bm25 | vector | hybrid | recent | auto
     bm25_weight: float = 0.4
     vector_weight: float = 0.3
     hotness_weight: float = 0.3
@@ -52,7 +50,7 @@ class RetrievalConfig:
 @dataclass
 class ExtractionConfig:
     enabled: bool = True
-    model: str = ""               # inherit from models.default if empty
+    model: str = ""  # inherit from models.default if empty
     max_tool_iterations: int = 8
     dedup_window_hours: int = 24
 
@@ -60,8 +58,8 @@ class ExtractionConfig:
 @dataclass
 class CompactConfig:
     enabled: bool = True
-    model: str = ""               # inherit from models.default if empty
-    auto_compact: bool = True     # auto-compact when index > 200 lines
+    model: str = ""  # inherit from models.default if empty
+    auto_compact: bool = True  # auto-compact when index > 200 lines
 
 
 @dataclass
@@ -69,7 +67,7 @@ class MCPConfig:
     enabled: bool = True
     transport: str = "streamable-http"
     host: str = "127.0.0.1"
-    port: int = 8743              # different from OC's 8742
+    port: int = 8743  # different from OC's 8742
 
 
 @dataclass
@@ -106,8 +104,9 @@ class Config:
 
 
 def _build_models(raw: dict) -> dict[str, ModelConfig]:
-    default_data = {k: v for k, v in raw.get("default", {}).items()
-                    if k in ModelConfig.__dataclass_fields__}
+    default_data = {
+        k: v for k, v in raw.get("default", {}).items() if k in ModelConfig.__dataclass_fields__
+    }
     default = ModelConfig(**default_data)
     models = {"default": default}
     for name, section in raw.items():
@@ -132,12 +131,26 @@ def load(path: Path | None = None) -> Config:
 
     return Config(
         models=_build_models(raw.get("models", {}) if isinstance(raw.get("models"), dict) else {}),
-        store=_build_dataclass(StoreConfig, raw.get("store", {}) if isinstance(raw.get("store"), dict) else {}),
-        retrieval=_build_dataclass(RetrievalConfig, raw.get("retrieval", {}) if isinstance(raw.get("retrieval"), dict) else {}),
-        extraction=_build_dataclass(ExtractionConfig, raw.get("extraction", {}) if isinstance(raw.get("extraction"), dict) else {}),
-        compact=_build_dataclass(CompactConfig, raw.get("compact", {}) if isinstance(raw.get("compact"), dict) else {}),
-        mcp=_build_dataclass(MCPConfig, raw.get("mcp", {}) if isinstance(raw.get("mcp"), dict) else {}),
-        git=_build_dataclass(GitConfig, raw.get("git", {}) if isinstance(raw.get("git"), dict) else {}),
+        store=_build_dataclass(
+            StoreConfig, raw.get("store", {}) if isinstance(raw.get("store"), dict) else {}
+        ),
+        retrieval=_build_dataclass(
+            RetrievalConfig,
+            raw.get("retrieval", {}) if isinstance(raw.get("retrieval"), dict) else {},
+        ),
+        extraction=_build_dataclass(
+            ExtractionConfig,
+            raw.get("extraction", {}) if isinstance(raw.get("extraction"), dict) else {},
+        ),
+        compact=_build_dataclass(
+            CompactConfig, raw.get("compact", {}) if isinstance(raw.get("compact"), dict) else {}
+        ),
+        mcp=_build_dataclass(
+            MCPConfig, raw.get("mcp", {}) if isinstance(raw.get("mcp"), dict) else {}
+        ),
+        git=_build_dataclass(
+            GitConfig, raw.get("git", {}) if isinstance(raw.get("git"), dict) else {}
+        ),
     )
 
 

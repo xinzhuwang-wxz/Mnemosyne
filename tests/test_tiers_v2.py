@@ -3,9 +3,9 @@
 
 def test_l0_generated_on_demand(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
-    from mnemosyne import Mnemosyne
-    from mnemosyne import tiers
+    from mnemosyne import Mnemosyne, tiers
     from mnemosyne.paths import memory_dir
+
     m = Mnemosyne()
     eid = m.write("user-test.md", "User prefers dark mode in IDE.", description="prefs")
     l0 = tiers.get_l0(eid, "User prefers dark mode in IDE.")
@@ -15,8 +15,8 @@ def test_l0_generated_on_demand(tmp_path, monkeypatch):
 
 def test_l0_cached_after_first_call(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
-    from mnemosyne import Mnemosyne
-    from mnemosyne import tiers
+    from mnemosyne import Mnemosyne, tiers
+
     m = Mnemosyne()
     eid = m.write("user-test.md", "x", description="x")
     first = tiers.get_l0(eid, "x")
@@ -26,8 +26,8 @@ def test_l0_cached_after_first_call(tmp_path, monkeypatch):
 
 def test_l1_richer_than_l0(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
-    from mnemosyne import Mnemosyne
-    from mnemosyne import tiers
+    from mnemosyne import Mnemosyne, tiers
+
     long_text = "Para 1 with details. " * 5 + "\n\n" + "Para 2 with more. " * 5
     m = Mnemosyne()
     eid = m.write("topic-test.md", long_text, description="t")
@@ -38,9 +38,9 @@ def test_l1_richer_than_l0(tmp_path, monkeypatch):
 
 def test_invalidate_removes_files(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
-    from mnemosyne import Mnemosyne
-    from mnemosyne import tiers
+    from mnemosyne import Mnemosyne, tiers
     from mnemosyne.paths import memory_dir
+
     m = Mnemosyne()
     eid = m.write("user-test.md", "hello world", description="t")
     tiers.get_l0(eid, "hello world")
@@ -51,18 +51,21 @@ def test_invalidate_removes_files(tmp_path, monkeypatch):
 
 def test_supersede_invalidates_tier_cache(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
-    from mnemosyne import Mnemosyne
-    from mnemosyne import tiers
-    from mnemosyne.store import entries, fts
+    from mnemosyne import Mnemosyne, tiers
     from mnemosyne.paths import memory_dir
+    from mnemosyne.store import entries, fts
+
     m = Mnemosyne()
     old_id = m.write("topic-x.md", "old content", description="x")
     tiers.get_l0(old_id, "old content")
     assert (memory_dir() / ".tiers" / f"{old_id}.l0.md").exists()
     conn = fts.connect()
     new_id = entries.supersede_entry(
-        conn, name="topic-x.md", old_entry_id=old_id,
-        new_content="new content", reason="t",
+        conn,
+        name="topic-x.md",
+        old_entry_id=old_id,
+        new_content="new content",
+        reason="t",
     )
     conn.close()
     assert not (memory_dir() / ".tiers" / f"{old_id}.l0.md").exists()
@@ -71,12 +74,20 @@ def test_supersede_invalidates_tier_cache(tmp_path, monkeypatch):
 def test_cli_warm_tiers(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
     m.write("user-x.md", "hi", description="x")
-    import subprocess, os
+    import os
+    import subprocess
+
     env = os.environ.copy()
     env["MNEMOSYNE_ROOT"] = str(tmp_path)
-    result = subprocess.run([".venv/bin/mnemosyne", "warm-tiers"], capture_output=True, text=True, env=env,
-                            cwd="/Users/bamboo/Githubs/mnemosyne")
+    result = subprocess.run(
+        [".venv/bin/mnemosyne", "warm-tiers"],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd="/Users/bamboo/Githubs/mnemosyne",
+    )
     assert result.returncode == 0
     assert "generated" in result.stdout

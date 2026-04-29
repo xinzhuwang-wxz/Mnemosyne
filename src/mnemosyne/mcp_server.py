@@ -33,17 +33,14 @@ Usage
 
 from __future__ import annotations
 
-import json
-import os
 import sys
-from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from . import paths
-from ._db import StoreConfig, configure as db_configure
-from .config import load as load_config, Config
-
+from ._db import StoreConfig
+from ._db import configure as db_configure
+from .config import Config
+from .config import load as load_config
 
 # ---------------------------------------------------------------------------
 # Graceful import of FastMCP
@@ -77,6 +74,7 @@ def _create_mcp(name: str = "Mnemosyne") -> Any:
     """Create a FastMCP instance or a stub if MCP is unavailable."""
     if _MCP_AVAILABLE and _FastMCP is not None:
         return _FastMCP(name)
+
     # Return a dummy that explains the problem
     class _StubMCP:
         def __init__(self, name: str):
@@ -215,6 +213,7 @@ def _build_read_memory(mcp, config: Config):
         # Tier transformation
         if tier.upper() != "L2":
             from mnemosyne import tiers
+
             for e in entries:
                 if tier.upper() == "L0":
                     e["body"] = tiers.get_l0(e["id"], e.get("body", ""))
@@ -260,6 +259,7 @@ def _build_search(mcp, config: Config):
         kwargs: dict[str, Any] = {"top_k": top_k, "strategy": strategy}
         if source_filter:
             from mnemosyne.retrieval.predicates import SourceIs
+
             kwargs["predicates"] = [SourceIs(source_filter)]
         if max_tokens > 0:
             kwargs["max_tokens"] = max_tokens
@@ -318,6 +318,7 @@ def _build_get_context(mcp, config: Config):
         """
         from . import context as _ctx
         from .index import read_index
+
         prompt = _ctx.bootstrap(budget_tokens=budget_tokens if budget_tokens > 0 else 2000)
         idx = read_index()
         return {
@@ -364,9 +365,7 @@ def _build_write_memory(mcp, config: Config):
             Confidence score 0.0–1.0 (default: 1.0).
         """
         m = _get_mnemosyne(config)
-        tag_list = (
-            [t.strip() for t in tags.split(",") if t.strip()] if tags else []
-        )
+        tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
         try:
             entry_id = m.write(
                 path,
@@ -401,6 +400,7 @@ def _build_why(mcp, config: Config):
         particular fact, or to trace hallucinations back to their source.
         """
         from . import provenance as _prov
+
         links = _prov.why(query, top_k=top_k)
         return [
             {
@@ -450,9 +450,7 @@ def _build_supersede_memory(mcp, config: Config):
         """
         m = _get_mnemosyne(config)
         conn = m._fts.connect()
-        tag_list = (
-            [t.strip() for t in tags.split(",") if t.strip()] if tags else None
-        )
+        tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else None
         try:
             from .store import entries as entries_mod
 

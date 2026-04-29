@@ -38,6 +38,7 @@ class TFIdfBackend:
     def fit(self, corpus: list[str]) -> None:
         import math
         from collections import Counter
+
         for text in corpus:
             for tok in self._tokenize(text):
                 if tok not in self._vocab:
@@ -48,14 +49,17 @@ class TFIdfBackend:
             seen = set(self._tokenize(text))
             for tok in seen:
                 df[tok] += 1
-        self._idf = [math.log((n_docs + 1) / (df[tok] + 1)) + 1
-                     for tok, _ in sorted(self._vocab.items(), key=lambda kv: kv[1])]
+        self._idf = [
+            math.log((n_docs + 1) / (df[tok] + 1)) + 1
+            for tok, _ in sorted(self._vocab.items(), key=lambda kv: kv[1])
+        ]
         self._fitted = True
 
     def embed(self, text: str) -> list[float] | None:
         if not self._fitted or self._idf is None:
             return None
         from collections import Counter
+
         toks = self._tokenize(text)
         if not toks:
             return [0.0] * len(self._vocab)
@@ -74,6 +78,7 @@ class TFIdfBackend:
     @staticmethod
     def _tokenize(text: str) -> list[str]:
         import re
+
         return [t for t in re.findall(r"\w+", text.lower()) if len(t) > 1]
 
 
@@ -87,8 +92,7 @@ class STBackend:
             from sentence_transformers import SentenceTransformer  # type: ignore[import-not-found]
         except ImportError as exc:
             raise DegradedError(
-                "sentence-transformers not installed; "
-                "run: pip install mnemosyne[vector-st]"
+                "sentence-transformers not installed; run: pip install mnemosyne[vector-st]"
             ) from exc
         self._model = SentenceTransformer(model)
 
@@ -109,8 +113,7 @@ class OpenAIBackend:
             import openai  # type: ignore[import-not-found]  # noqa: F401
         except ImportError as exc:
             raise DegradedError(
-                "openai package not installed; "
-                "run: pip install mnemosyne[vector-openai]"
+                "openai package not installed; run: pip install mnemosyne[vector-openai]"
             ) from exc
         self._model = model
         self._api_key = api_key
@@ -118,6 +121,7 @@ class OpenAIBackend:
     def embed(self, text: str) -> list[float] | None:
         try:
             import openai
+
             client = openai.OpenAI(api_key=self._api_key) if self._api_key else openai.OpenAI()
             resp = client.embeddings.create(model=self._model, input=text)
             return resp.data[0].embedding
@@ -128,6 +132,7 @@ class OpenAIBackend:
     def embed_batch(self, texts: list[str]) -> list[list[float] | None]:
         try:
             import openai
+
             client = openai.OpenAI(api_key=self._api_key) if self._api_key else openai.OpenAI()
             resp = client.embeddings.create(model=self._model, input=texts)
             return [d.embedding for d in resp.data]

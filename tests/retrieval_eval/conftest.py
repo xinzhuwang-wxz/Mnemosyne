@@ -1,4 +1,5 @@
 """Eval harness fixtures."""
+
 import json
 import os
 from pathlib import Path
@@ -36,7 +37,7 @@ def eval_store(tmp_path_factory):
     for line in seed_text.splitlines():
         if line.startswith("=== FILE:") and line.endswith("==="):
             _flush()
-            current_file = line[len("=== FILE:"):-3].strip()
+            current_file = line[len("=== FILE:") : -3].strip()
         elif current_file is not None:
             current_lines.append(line)
     _flush()
@@ -47,10 +48,12 @@ def eval_store(tmp_path_factory):
     rel_path = FIXTURE_DIR / "seed_relations.json"
     if rel_path.exists():
         from mnemosyne import relations as _rel
+
         for rel in json.loads(rel_path.read_text()):
             try:
                 _rel.add_relation(
-                    rel["source_id"], rel["target_id"],
+                    rel["source_id"],
+                    rel["target_id"],
                     rel_type=rel.get("rel_type", "related_to"),
                     reason=rel.get("reason", ""),
                 )

@@ -3,8 +3,8 @@
 
 def test_expand_depth_1(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
-    from mnemosyne import Mnemosyne
-    from mnemosyne import relations
+    from mnemosyne import Mnemosyne, relations
+
     Mnemosyne()
     relations.add_relation("a", "b", rel_type="r")
     out = relations.expand("a", depth=1)
@@ -13,8 +13,8 @@ def test_expand_depth_1(tmp_path, monkeypatch):
 
 def test_expand_depth_2_traverses(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
-    from mnemosyne import Mnemosyne
-    from mnemosyne import relations
+    from mnemosyne import Mnemosyne, relations
+
     Mnemosyne()
     relations.add_relation("a", "b", rel_type="r")
     relations.add_relation("b", "c", rel_type="r")
@@ -27,8 +27,8 @@ def test_expand_depth_2_traverses(tmp_path, monkeypatch):
 
 def test_expand_handles_cycle(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
-    from mnemosyne import Mnemosyne
-    from mnemosyne import relations
+    from mnemosyne import Mnemosyne, relations
+
     Mnemosyne()
     relations.add_relation("a", "b", rel_type="r")
     relations.add_relation("b", "a", rel_type="r")  # cycle
@@ -40,13 +40,18 @@ def test_expand_handles_cycle(tmp_path, monkeypatch):
 def test_cli_relate_runs(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
+
     Mnemosyne()
-    import subprocess, os
+    import os
+    import subprocess
+
     env = os.environ.copy()
     env["MNEMOSYNE_ROOT"] = str(tmp_path)
     result = subprocess.run(
         [".venv/bin/mnemosyne", "relate", "id_a", "id_b", "--type", "references"],
-        capture_output=True, text=True, env=env,
+        capture_output=True,
+        text=True,
+        env=env,
     )
     assert result.returncode == 0
     assert "id_a" in result.stdout

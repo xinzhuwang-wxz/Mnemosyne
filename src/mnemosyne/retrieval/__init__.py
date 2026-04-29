@@ -28,12 +28,16 @@ from mnemosyne.retrieval.models import (
     ScoredEntry,
 )
 from mnemosyne.retrieval.vector import (
+    _NUMPY_AVAILABLE as VECTOR_AVAILABLE,
+)
+from mnemosyne.retrieval.vector import (
+    _OPENAI_AVAILABLE as OPENAI_AVAILABLE,
+)
+from mnemosyne.retrieval.vector import (
     SimpleVectorIndex,
     embed_text,
     embed_text_openai,
     search_vector,
-    _NUMPY_AVAILABLE as VECTOR_AVAILABLE,
-    _OPENAI_AVAILABLE as OPENAI_AVAILABLE,
 )
 
 __all__ = [

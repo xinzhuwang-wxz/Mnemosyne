@@ -9,7 +9,6 @@ from __future__ import annotations
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Optional
 
 import pydantic
 
@@ -20,7 +19,7 @@ class StoreConfig(pydantic.BaseModel):
     store_root: Path = Path(".mnemosyne")
     """Root directory for all memory files and metadata."""
 
-    db_path: Optional[Path] = None
+    db_path: Path | None = None
     """Explicit path to the SQLite database.  Defaults to ``store_root / ".mnemosyne.db"``."""
 
     @property
@@ -31,7 +30,7 @@ class StoreConfig(pydantic.BaseModel):
 
 
 # Module-level config – set once before using any module.
-_config: Optional[StoreConfig] = None
+_config: StoreConfig | None = None
 _lock = threading.Lock()
 
 
@@ -48,9 +47,7 @@ def configure(config: StoreConfig) -> None:
 def get_config() -> StoreConfig:
     """Return the current store configuration, raising if not configured."""
     if _config is None:
-        raise RuntimeError(
-            "Mnemosyne store not configured. Call mnemosyne._db.configure() first."
-        )
+        raise RuntimeError("Mnemosyne store not configured. Call mnemosyne._db.configure() first.")
     return _config
 
 

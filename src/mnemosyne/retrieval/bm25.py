@@ -15,7 +15,6 @@ import re
 import sqlite3
 import time
 from pathlib import Path
-from typing import Optional
 
 from mnemosyne.retrieval.models import ScoreBreakdown, ScoredEntry
 
@@ -23,7 +22,7 @@ from mnemosyne.retrieval.models import ScoreBreakdown, ScoredEntry
 # FTS5 query helpers
 # ---------------------------------------------------------------------------
 
-_FTS5_SPECIAL = re.compile(r'[^\w\s@_-]')
+_FTS5_SPECIAL = re.compile(r"[^\w\s@_-]")
 
 
 def sanitize_fts5_query(raw: str) -> str:
@@ -79,9 +78,9 @@ class BM25Searcher:
         self,
         query: str,
         top_k: int = 10,
-        path_filter: Optional[str] = None,
-        since: Optional[str] = None,
-        until: Optional[str] = None,
+        path_filter: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
     ) -> list[ScoredEntry]:
         """Execute a BM25-ranked FTS5 keyword search.
 
@@ -177,9 +176,9 @@ _DEFAULT_DB = Path("mnemosyne.db")
 def search_bm25(
     query: str,
     top_k: int = 10,
-    path_filter: Optional[str] = None,
-    since: Optional[str] = None,
-    until: Optional[str] = None,
+    path_filter: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
     *,
     db_path: str | Path | None = None,
 ) -> list[ScoredEntry]:

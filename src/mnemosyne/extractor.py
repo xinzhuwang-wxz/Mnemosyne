@@ -24,7 +24,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-from .config import Config, ExtractionConfig, ModelConfig, load as load_config
+from .config import Config, ExtractionConfig, ModelConfig
+from .config import load as load_config
 
 logger = logging.getLogger("mnemosyne.extractor")
 
@@ -99,7 +100,13 @@ WRITE_MEMORY_TOOL: dict[str, Any] = {
                 "category": {
                     "type": "string",
                     "enum": [
-                        "user", "project", "tool", "person", "topic", "org", "event",
+                        "user",
+                        "project",
+                        "tool",
+                        "person",
+                        "topic",
+                        "org",
+                        "event",
                     ],
                     "description": (
                         "Category of the memory:\n"
@@ -375,6 +382,7 @@ class MemoryExtractor:
             return []  # short-circuit BEFORE importing litellm
 
         import litellm
+
         litellm.suppress_debug_info = True
 
         kwargs: dict[str, Any] = {
@@ -405,11 +413,13 @@ class MemoryExtractor:
             message = choice.message
             if message.tool_calls:
                 for tc in message.tool_calls:
-                    collected_calls.append({
-                        "id": tc.id if hasattr(tc, "id") else "",
-                        "name": tc.function.name if hasattr(tc, "function") else "",
-                        "arguments": tc.function.arguments if hasattr(tc, "function") else "{}",
-                    })
+                    collected_calls.append(
+                        {
+                            "id": tc.id if hasattr(tc, "id") else "",
+                            "name": tc.function.name if hasattr(tc, "function") else "",
+                            "arguments": tc.function.arguments if hasattr(tc, "function") else "{}",
+                        }
+                    )
 
         # Handle multi-turn tool use if the LLM requests more iterations
         # (some providers return tool calls that need responses)
@@ -424,23 +434,27 @@ class MemoryExtractor:
             messages = list(kwargs["messages"])
             assistant_msg: dict[str, Any] = {"role": "assistant", "content": None}
             assistant_tool_calls = []
-            for tc in collected_calls[-len(response.choices[0].message.tool_calls or []):]:
-                assistant_tool_calls.append({
-                    "id": tc["id"],
-                    "type": "function",
-                    "function": {"name": tc["name"], "arguments": tc["arguments"]},
-                })
+            for tc in collected_calls[-len(response.choices[0].message.tool_calls or []) :]:
+                assistant_tool_calls.append(
+                    {
+                        "id": tc["id"],
+                        "type": "function",
+                        "function": {"name": tc["name"], "arguments": tc["arguments"]},
+                    }
+                )
             if assistant_tool_calls:
                 assistant_msg["tool_calls"] = assistant_tool_calls
 
             # Add dummy tool results so the LLM can continue
             tool_msgs = []
             for tc in assistant_tool_calls:
-                tool_msgs.append({
-                    "role": "tool",
-                    "tool_call_id": tc["id"],
-                    "content": json.dumps({"status": "recorded", "action": "pending"}),
-                })
+                tool_msgs.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": json.dumps({"status": "recorded", "action": "pending"}),
+                    }
+                )
 
             kwargs["messages"] = messages + [assistant_msg] + tool_msgs
             response = litellm.completion(**kwargs)
@@ -449,11 +463,15 @@ class MemoryExtractor:
                 message = choice.message
                 if message.tool_calls:
                     for tc in message.tool_calls:
-                        collected_calls.append({
-                            "id": tc.id if hasattr(tc, "id") else "",
-                            "name": tc.function.name if hasattr(tc, "function") else "",
-                            "arguments": tc.function.arguments if hasattr(tc, "function") else "{}",
-                        })
+                        collected_calls.append(
+                            {
+                                "id": tc.id if hasattr(tc, "id") else "",
+                                "name": tc.function.name if hasattr(tc, "function") else "",
+                                "arguments": tc.function.arguments
+                                if hasattr(tc, "function")
+                                else "{}",
+                            }
+                        )
 
             iteration += 1
 
@@ -504,15 +522,17 @@ class MemoryExtractor:
 
         # If no tool calls at all, return a single skip result
         if not results:
-            results.append(ExtractResult(
-                category="topic",
-                path="",
-                content="",
-                tags=[],
-                action="skip",
-                confidence=0.0,
-                reason="LLM returned no tool calls — nothing to extract.",
-            ))
+            results.append(
+                ExtractResult(
+                    category="topic",
+                    path="",
+                    content="",
+                    tags=[],
+                    action="skip",
+                    confidence=0.0,
+                    reason="LLM returned no tool calls — nothing to extract.",
+                )
+            )
 
         return results
 

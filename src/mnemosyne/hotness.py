@@ -7,8 +7,9 @@ frequently and recently accessed entries float to the top of results.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
-from typing import Any, Optional, Sequence
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
 
 from . import _db
 
@@ -50,10 +51,10 @@ def compute_hotness(
     try:
         last_dt = datetime.fromisoformat(last_access)
     except (ValueError, TypeError):
-        last_dt = datetime.now(timezone.utc)
-    now = datetime.now(timezone.utc)
+        last_dt = datetime.now(UTC)
+    now = datetime.now(UTC)
     if last_dt.tzinfo is None:
-        last_dt = last_dt.replace(tzinfo=timezone.utc)
+        last_dt = last_dt.replace(tzinfo=UTC)
     delta = now - last_dt
     days_since = max(delta.total_seconds() / 86400.0, 0.0)
     recency = math.exp(-math.log(2) * days_since / half_life_days)
@@ -64,6 +65,7 @@ def compute_hotness(
 def _open_or_none(read_only: bool = True):
     """Return a connection or ``None`` if the database doesn't exist yet."""
     import sqlite3
+
     try:
         return _db.get_connection(read_only=read_only)
     except sqlite3.OperationalError:
@@ -101,7 +103,7 @@ def get_hotness(memory_id: str) -> float:
         conn.close()
 
 
-def get_staleness_warning(memory_id: str) -> Optional[str]:
+def get_staleness_warning(memory_id: str) -> str | None:
     """Return a human-readable warning if *memory_id* is stale.
 
     A memory is considered stale when its last access was more than 1 day ago.
@@ -132,8 +134,8 @@ def get_staleness_warning(memory_id: str) -> Optional[str]:
         except (ValueError, TypeError):
             return None
         if last_dt.tzinfo is None:
-            last_dt = last_dt.replace(tzinfo=timezone.utc)
-        delta = datetime.now(timezone.utc) - last_dt
+            last_dt = last_dt.replace(tzinfo=UTC)
+        delta = datetime.now(UTC) - last_dt
         if delta.total_seconds() > 86400:  # more than 1 day
             days = int(delta.total_seconds() / 86400)
             return (
@@ -189,9 +191,7 @@ def boost_results(
         ).fetchall()
         hotness_map: dict[str, float] = {}
         for row in rows:
-            hotness_map[row["memory_id"]] = compute_hotness(
-                row["access_count"], row["last_access"]
-            )
+            hotness_map[row["memory_id"]] = compute_hotness(row["access_count"], row["last_access"])
     finally:
         conn.close()
 

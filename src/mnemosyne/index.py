@@ -17,9 +17,9 @@ Both checks are performed on every write.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Iterator, Optional
 
 import pydantic
 
@@ -42,7 +42,7 @@ class IndexEntry(pydantic.BaseModel):
     l1_summary: str
     """One-sentence (~20 token) summary."""
 
-    added_at: datetime = pydantic.Field(default_factory=lambda: datetime.now(timezone.utc))
+    added_at: datetime = pydantic.Field(default_factory=lambda: datetime.now(UTC))
     """When this entry was first added to the index."""
 
 
@@ -51,7 +51,7 @@ class IndexState(pydantic.BaseModel):
 
     entries: list[IndexEntry] = pydantic.Field(default_factory=list)
     needs_compact: bool = False
-    last_rebuilt: Optional[datetime] = None
+    last_rebuilt: datetime | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -65,6 +65,7 @@ MAX_BYTES = 25 * 1024  # 25 KB
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _index_path() -> Path:
     return get_config().store_root / ".index.md"
@@ -143,7 +144,7 @@ def write_index(state: IndexState) -> None:
     Automatically marks ``needs_compact`` if limits are exceeded.
     """
     lines: list[str] = []
-    lines.append(f"<!-- rebuilt: {datetime.now(timezone.utc).isoformat()} -->")
+    lines.append(f"<!-- rebuilt: {datetime.now(UTC).isoformat()} -->")
     lines.append("")
     for entry in state.entries:
         lines.append(f"- [{entry.title}]({entry.path}) — {entry.l1_summary}")
@@ -155,10 +156,14 @@ def write_index(state: IndexState) -> None:
     if entry_count > MAX_LINES or len(content.encode("utf-8")) > MAX_BYTES:
         state.needs_compact = True
         content = (
-            f"<!-- rebuilt: {datetime.now(timezone.utc).isoformat()} -->\n"
-            f"<!-- WARNING: needs_compact — {entry_count} entries, "
-            f"{len(content.encode('utf-8'))} bytes -->\n\n"
-        ) + "\n".join(lines[2:]) + "\n"
+            (
+                f"<!-- rebuilt: {datetime.now(UTC).isoformat()} -->\n"
+                f"<!-- WARNING: needs_compact — {entry_count} entries, "
+                f"{len(content.encode('utf-8'))} bytes -->\n\n"
+            )
+            + "\n".join(lines[2:])
+            + "\n"
+        )
 
     _index_path().parent.mkdir(parents=True, exist_ok=True)
     _index_path().write_text(content, encoding="utf-8")
@@ -175,7 +180,7 @@ def add_to_index(
     otherwise the new entry is appended.
     """
     state = read_index()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     for entry in state.entries:
         if entry.path == path:
@@ -220,6 +225,7 @@ def on_file_created(path: str, l0_summary: str = "", title: str | None = None) -
         return  # already there
     if title is None:
         from pathlib import Path
+
         title = Path(path).stem.replace("-", " ").replace("_", " ").title()
     state.entries.append(IndexEntry(title=title, path=path, l1_summary=l0_summary))
     _enforce_caps(state)

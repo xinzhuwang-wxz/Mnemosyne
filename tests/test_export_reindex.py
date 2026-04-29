@@ -1,11 +1,11 @@
 """Tests for export and reindex (dual-track storage invariants)."""
-import shutil
-from pathlib import Path
+
 
 
 def test_export_excludes_derived(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path / "src_root"))
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
     m.write("user-test.md", "hello", description="test")
     target = tmp_path / "export_dest"
@@ -21,13 +21,14 @@ def test_export_excludes_derived(tmp_path, monkeypatch):
 def test_reindex_rebuilds_from_markdown(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
-    from mnemosyne.store import fts
+
     m = Mnemosyne()
     m.write("user-a.md", "alpha", description="a")
     m.write("user-b.md", "beta", description="b")
 
     # Wipe SQLite
     from mnemosyne.paths import index_db
+
     index_db().unlink()
 
     # Reindex
@@ -42,8 +43,8 @@ def test_reindex_rebuilds_from_markdown(tmp_path, monkeypatch):
 
 def test_export_includes_relations_json(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path / "src_root"))
-    from mnemosyne import Mnemosyne
-    from mnemosyne import relations
+    from mnemosyne import Mnemosyne, relations
+
     m = Mnemosyne()
     m.write("user-a.md", "a", description="a")
     m.write("user-b.md", "b", description="b")
@@ -56,9 +57,14 @@ def test_export_includes_relations_json(tmp_path, monkeypatch):
 def test_cli_fsck_zero_exit_on_clean_store(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
+
     Mnemosyne().write("user-x.md", "x", description="x")
-    import subprocess, os
+    import os
+    import subprocess
+
     env = os.environ.copy()
     env["MNEMOSYNE_ROOT"] = str(tmp_path)
-    result = subprocess.run([".venv/bin/mnemosyne", "fsck"], capture_output=True, text=True, env=env)
+    result = subprocess.run(
+        [".venv/bin/mnemosyne", "fsck"], capture_output=True, text=True, env=env
+    )
     assert result.returncode == 0

@@ -12,8 +12,17 @@ from pathlib import Path
 
 from ..errors import GitNotAvailable
 
-ALLOWED_PREFIXES = ("memory: add", "memory: supersede", "memory: compact",
-                    "memory: source", "memory: batch", "chore:", "docs:", "feat:", "fix:")
+ALLOWED_PREFIXES = (
+    "memory: add",
+    "memory: supersede",
+    "memory: compact",
+    "memory: source",
+    "memory: batch",
+    "chore:",
+    "docs:",
+    "feat:",
+    "fix:",
+)
 """Commit message prefixes Mnemosyne accepts.  Customize via config."""
 
 DEFAULT_GITIGNORE = """\
@@ -40,7 +49,7 @@ class StructuredDiff:
 class GitLogEntry:
     sha: str
     timestamp: str
-    kind: str   # parsed from prefix: add | supersede | compact | source | batch | other
+    kind: str  # parsed from prefix: add | supersede | compact | source | batch | other
     message: str
 
 
@@ -48,8 +57,11 @@ def _run(cwd: Path, *args: str, check: bool = True, capture: bool = True) -> str
     """Run git in *cwd*; return stdout.  Raises GitNotAvailable if git missing."""
     try:
         result = subprocess.run(
-            ["git", *args], cwd=str(cwd), check=check,
-            capture_output=capture, text=True,
+            ["git", *args],
+            cwd=str(cwd),
+            check=check,
+            capture_output=capture,
+            text=True,
         )
     except FileNotFoundError as exc:
         raise GitNotAvailable("git binary not found") from exc
@@ -84,8 +96,9 @@ def init(cwd: Path, *, write_default_gitignore: bool = True) -> None:
         gitignore.write_text(DEFAULT_GITIGNORE)
 
 
-def commit(cwd: Path, message: str, *, paths: list[str] | None = None,
-           allow_empty: bool = False) -> str:
+def commit(
+    cwd: Path, message: str, *, paths: list[str] | None = None, allow_empty: bool = False
+) -> str:
     """Create a commit with *message*.  Returns the commit SHA.
 
     Enforces that *message* starts with one of :data:`ALLOWED_PREFIXES`.
@@ -159,7 +172,7 @@ def log(cwd: Path, *, path: str | None = None, limit: int = 20) -> list[GitLogEn
 def _parse_kind(message: str) -> str:
     """Extract the action keyword from a memory: prefix, else 'other'."""
     if message.startswith("memory: "):
-        rest = message[len("memory: "):]
+        rest = message[len("memory: ") :]
         first = rest.split(maxsplit=1)[0] if rest else ""
         return first or "other"
     return "other"

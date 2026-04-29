@@ -1,19 +1,16 @@
 """Tests for the thin git wrapper."""
+
 import os
 import subprocess
-import tempfile
-from pathlib import Path
 
 import pytest
 
 from mnemosyne.store import git as git_store
-from mnemosyne.errors import GitNotAvailable
 
 
 @pytest.fixture
 def git_repo(tmp_path):
-    subprocess.run(["git", "init", "-b", "main"], cwd=tmp_path, check=True,
-                   capture_output=True)
+    subprocess.run(["git", "init", "-b", "main"], cwd=tmp_path, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.email", "test@test.local"], cwd=tmp_path, check=True)
     subprocess.run(["git", "config", "user.name", "test"], cwd=tmp_path, check=True)
     return tmp_path
@@ -69,6 +66,7 @@ def test_log_parses_prefixes(git_repo):
 def test_mnemosyne_init_creates_repo(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
+
     Mnemosyne()
     assert (tmp_path / ".git").exists()
     assert (tmp_path / ".gitignore").exists()
@@ -78,6 +76,7 @@ def test_mnemosyne_init_skips_when_disabled(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     from mnemosyne import Mnemosyne
     from mnemosyne.config import Config, GitConfig
+
     cfg = Config()
     cfg.git = GitConfig(auto_init=False)
     Mnemosyne(config=cfg)
@@ -87,9 +86,11 @@ def test_mnemosyne_init_skips_when_disabled(tmp_path, monkeypatch):
 def test_cli_diff_runs(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     import subprocess
+
     result = subprocess.run(
         [".venv/bin/mnemosyne", "diff"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
         cwd="/Users/bamboo/Githubs/mnemosyne",
         env={**os.environ, "MNEMOSYNE_ROOT": str(tmp_path)},
     )
@@ -100,14 +101,17 @@ def test_cli_commit_rejects_bad_prefix(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     # First create the repo via Mnemosyne
     from mnemosyne import Mnemosyne
+
     Mnemosyne()
     # Add a tracked change
     (tmp_path / "memory" / "user-x.md").parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / "memory" / "user-x.md").write_text("hi")
     import subprocess
+
     result = subprocess.run(
         [".venv/bin/mnemosyne", "commit", "-m", "no prefix"],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
         cwd="/Users/bamboo/Githubs/mnemosyne",
         env={**os.environ, "MNEMOSYNE_ROOT": str(tmp_path)},
     )

@@ -25,6 +25,7 @@ from .. import paths
 
 # ─── Atomic write ───────────────────────────────────────────────────────
 
+
 def atomic_write_text(path: Path, content: str) -> None:
     """Write content to path atomically via temp file + os.replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -54,6 +55,7 @@ def atomic_write_text(path: Path, content: str) -> None:
 
 VALID_PREFIXES = ("user-", "project-", "tool-", "topic-", "person-", "org-", "event-")
 
+
 def validate_prefix(name: str) -> str:
     stem = name.removesuffix(".md")
     for p in VALID_PREFIXES:
@@ -67,6 +69,7 @@ def validate_prefix(name: str) -> str:
 _lock_registry_lock = threading.Lock()
 _path_locks: dict[str, threading.Lock] = {}
 
+
 def _lock_for(path: Path) -> threading.Lock:
     key = str(path.resolve())
     with _lock_registry_lock:
@@ -75,6 +78,7 @@ def _lock_for(path: Path) -> threading.Lock:
             lock = threading.Lock()
             _path_locks[key] = lock
         return lock
+
 
 @contextlib.contextmanager
 def file_lock(path: Path):
@@ -92,6 +96,7 @@ ENTRY_HEADING_RE = re.compile(
 SOURCE_RE = re.compile(r"#source:(\w+)")
 CONFIDENCE_RE = re.compile(r"#confidence:([\d.]+)")
 
+
 @dataclass
 class ParsedEntry:
     id: str
@@ -100,8 +105,9 @@ class ParsedEntry:
     heading_line: str
     body: str
     superseded_by: str | None = None
-    source: str = "manual"       # chat | screen | manual
+    source: str = "manual"  # chat | screen | manual
     confidence: float = 1.0
+
 
 @dataclass
 class ParsedFile:
@@ -119,6 +125,7 @@ class ParsedFile:
 
 # ─── Path helpers ───────────────────────────────────────────────────────
 
+
 def memory_path(name: str) -> Path:
     if "/" in name or "\\" in name:
         raise ValueError(f"memory path must not contain slashes: {name!r}")
@@ -126,11 +133,13 @@ def memory_path(name: str) -> Path:
         name = name + ".md"
     return paths.memory_dir() / name
 
+
 def today() -> str:
     return date.today().isoformat()
 
 
 # ─── Frontmatter ────────────────────────────────────────────────────────
+
 
 def default_frontmatter(*, description: str, tags: list[str]) -> dict[str, Any]:
     return {
@@ -143,10 +152,12 @@ def default_frontmatter(*, description: str, tags: list[str]) -> dict[str, Any]:
         "needs_compact": False,
     }
 
+
 def write_file(path: Path, fm: dict[str, Any], body: str) -> None:
     post = frontmatter.Post(content=body, **fm)
     text = frontmatter.dumps(post) + ("\n" if not body.endswith("\n") else "")
     atomic_write_text(path, text)
+
 
 def read_file(path: Path) -> ParsedFile:
     if not path.exists():
@@ -168,31 +179,44 @@ def read_file(path: Path) -> ParsedFile:
         raw_frontmatter=fm,
     )
 
+
 def update_frontmatter(path: Path, updates: dict[str, Any]) -> None:
     with file_lock(path):
         post = frontmatter.load(path)
         post.metadata.update(updates)
         atomic_write_text(path, frontmatter.dumps(post) + "\n")
 
+
 def list_memory_files() -> list[Path]:
     if not paths.memory_dir().exists():
         return []
     return sorted(
-        p for p in paths.memory_dir().iterdir()
-        if p.suffix == ".md" and p.name != "index.md"
+        p for p in paths.memory_dir().iterdir() if p.suffix == ".md" and p.name != "index.md"
     )
 
 
 # ─── Entry rendering ────────────────────────────────────────────────────
 
-def render_heading(*, timestamp: str, entry_id: str, tags: list[str],
-                   source: str = "manual", confidence: float = 1.0) -> str:
+
+def render_heading(
+    *,
+    timestamp: str,
+    entry_id: str,
+    tags: list[str],
+    source: str = "manual",
+    confidence: float = 1.0,
+) -> str:
     tag_part = "".join(f" #{t}" for t in tags) if tags else ""
-    meta = f" #source:{source} #confidence:{confidence:.2f}" if source != "manual" or confidence < 1.0 else ""
+    meta = (
+        f" #source:{source} #confidence:{confidence:.2f}"
+        if source != "manual" or confidence < 1.0
+        else ""
+    )
     return f"## [{timestamp}] {{id: {entry_id}}}{tag_part}{meta}"
 
 
 # ─── Entry parsing ──────────────────────────────────────────────────────
+
 
 def _parse_entries(body: str) -> list[ParsedEntry]:
     entries: list[ParsedEntry] = []
@@ -202,7 +226,13 @@ def _parse_entries(body: str) -> list[ParsedEntry]:
         end = matches[i + 1].start() if i + 1 < len(matches) else len(body)
         tag_str = m.group("tags") or ""
         raw_tags = [t.strip() for t in tag_str.split() if t.strip().startswith("#")]
-        tags = [t[1:] for t in raw_tags if not t.startswith("#source:") and not t.startswith("#superseded-by:") and not t.startswith("#confidence:")]
+        tags = [
+            t[1:]
+            for t in raw_tags
+            if not t.startswith("#source:")
+            and not t.startswith("#superseded-by:")
+            and not t.startswith("#confidence:")
+        ]
 
         superseded_by = None
         for t in raw_tags:
@@ -222,14 +252,16 @@ def _parse_entries(body: str) -> list[ParsedEntry]:
             except ValueError:
                 pass
 
-        entries.append(ParsedEntry(
-            id=m.group("id"),
-            timestamp=m.group("ts"),
-            tags=tags,
-            heading_line=m.group(0),
-            body=body[start:end].strip("\n"),
-            superseded_by=superseded_by,
-            source=source,
-            confidence=confidence,
-        ))
+        entries.append(
+            ParsedEntry(
+                id=m.group("id"),
+                timestamp=m.group("ts"),
+                tags=tags,
+                heading_line=m.group(0),
+                body=body[start:end].strip("\n"),
+                superseded_by=superseded_by,
+                source=source,
+                confidence=confidence,
+            )
+        )
     return entries

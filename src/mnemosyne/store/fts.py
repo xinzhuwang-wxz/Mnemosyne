@@ -15,7 +15,6 @@ from pathlib import Path
 
 from .. import paths
 
-
 SCHEMA = """
 CREATE VIRTUAL TABLE IF NOT EXISTS entries USING fts5(
     id UNINDEXED,
@@ -67,6 +66,7 @@ class EntryHit:
     source: str = "manual"
     confidence: float = 1.0
 
+
 @dataclass
 class FileRow:
     path: str
@@ -94,6 +94,7 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
 
 # ─── files table ────────────────────────────────────────────────────────
 
+
 def upsert_file(conn: sqlite3.Connection, row: FileRow) -> None:
     conn.execute(
         """INSERT INTO files(path, prefix, description, tags, status, entry_count,
@@ -108,15 +109,20 @@ def upsert_file(conn: sqlite3.Connection, row: FileRow) -> None:
         row.__dict__,
     )
 
+
 def get_file(conn: sqlite3.Connection, path: str) -> FileRow | None:
     r = conn.execute("SELECT * FROM files WHERE path=?", (path,)).fetchone()
     return _to_file_row(r) if r else None
 
-def list_files(conn: sqlite3.Connection, *, include_dormant: bool = False,
-               include_archived: bool = False) -> list[FileRow]:
+
+def list_files(
+    conn: sqlite3.Connection, *, include_dormant: bool = False, include_archived: bool = False
+) -> list[FileRow]:
     statuses = ["active"]
-    if include_dormant: statuses.append("dormant")
-    if include_archived: statuses.append("archived")
+    if include_dormant:
+        statuses.append("dormant")
+    if include_archived:
+        statuses.append("archived")
     placeholders = ",".join("?" * len(statuses))
     rows = conn.execute(
         f"SELECT * FROM files WHERE status IN ({placeholders}) ORDER BY updated DESC",
@@ -124,23 +130,41 @@ def list_files(conn: sqlite3.Connection, *, include_dormant: bool = False,
     ).fetchall()
     return [_to_file_row(r) for r in rows]
 
+
 def set_needs_compact(conn: sqlite3.Connection, path: str, value: bool) -> None:
     conn.execute("UPDATE files SET needs_compact=? WHERE path=?", (1 if value else 0, path))
 
+
 def _to_file_row(r: sqlite3.Row) -> FileRow:
     return FileRow(
-        path=r["path"], prefix=r["prefix"] or "", description=r["description"] or "",
-        tags=r["tags"] or "", status=r["status"] or "active",
-        entry_count=r["entry_count"] or 0, created=r["created"] or "",
-        updated=r["updated"] or "", needs_compact=r["needs_compact"] or 0,
+        path=r["path"],
+        prefix=r["prefix"] or "",
+        description=r["description"] or "",
+        tags=r["tags"] or "",
+        status=r["status"] or "active",
+        entry_count=r["entry_count"] or 0,
+        created=r["created"] or "",
+        updated=r["updated"] or "",
+        needs_compact=r["needs_compact"] or 0,
     )
 
 
 # ─── entries (FTS5) ─────────────────────────────────────────────────────
 
-def insert_entry(conn: sqlite3.Connection, *, id: str, path: str, prefix: str,
-                 timestamp: str, tags: str, content: str, source: str = "manual",
-                 confidence: float = 1.0, superseded: int = 0) -> None:
+
+def insert_entry(
+    conn: sqlite3.Connection,
+    *,
+    id: str,
+    path: str,
+    prefix: str,
+    timestamp: str,
+    tags: str,
+    content: str,
+    source: str = "manual",
+    confidence: float = 1.0,
+    superseded: int = 0,
+) -> None:
     conn.execute(
         """INSERT INTO entries(id, path, prefix, timestamp, tags, content,
                                source, confidence, superseded)
@@ -148,11 +172,14 @@ def insert_entry(conn: sqlite3.Connection, *, id: str, path: str, prefix: str,
         (id, path, prefix, timestamp, tags, content, source, confidence, superseded),
     )
 
+
 def mark_superseded(conn: sqlite3.Connection, entry_id: str) -> None:
     conn.execute("UPDATE entries SET superseded=1 WHERE id=?", (entry_id,))
 
+
 def delete_entries_for(conn: sqlite3.Connection, path: str) -> None:
     conn.execute("DELETE FROM entries WHERE path=?", (path,))
+
 
 def delete_file_row(conn: sqlite3.Connection, path: str) -> None:
     conn.execute("DELETE FROM files WHERE path=?", (path,))
@@ -162,6 +189,7 @@ def delete_file_row(conn: sqlite3.Connection, path: str) -> None:
 
 _FTS5_SPECIALS = set('":*()^+-')
 
+
 def _safe_fts_query(query: str) -> str:
     tokens = []
     for raw in query.split():
@@ -170,9 +198,17 @@ def _safe_fts_query(query: str) -> str:
             tokens.append(f'"{cleaned}"')
     return " ".join(tokens) if tokens else '""'
 
-def search(conn: sqlite3.Connection, *, query: str, path_patterns: list[str] | None = None,
-           since: str | None = None, until: str | None = None, top_k: int = 5,
-           include_superseded: bool = False) -> list[EntryHit]:
+
+def search(
+    conn: sqlite3.Connection,
+    *,
+    query: str,
+    path_patterns: list[str] | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    top_k: int = 5,
+    include_superseded: bool = False,
+) -> list[EntryHit]:
     safe_query = _safe_fts_query(query)
     if not safe_query or safe_query == '""':
         return []
@@ -185,9 +221,11 @@ def search(conn: sqlite3.Connection, *, query: str, path_patterns: list[str] | N
             args.append(pat)
         clauses.append("(" + " OR ".join(path_clauses) + ")")
     if since is not None:
-        clauses.append("timestamp >= ?"); args.append(since)
+        clauses.append("timestamp >= ?")
+        args.append(since)
     if until is not None:
-        clauses.append("timestamp <= ?"); args.append(until)
+        clauses.append("timestamp <= ?")
+        args.append(until)
     if not include_superseded:
         clauses.append("superseded = 0")
 
@@ -198,19 +236,32 @@ def search(conn: sqlite3.Connection, *, query: str, path_patterns: list[str] | N
     args.append(top_k)
     rows = conn.execute(sql, args).fetchall()
     return [
-        EntryHit(id=r["id"], path=r["path"], timestamp=r["timestamp"],
-                 content=r["content"], rank=r["rank"],
-                 source=r["source"] or "manual", confidence=r["confidence"] or 1.0)
+        EntryHit(
+            id=r["id"],
+            path=r["path"],
+            timestamp=r["timestamp"],
+            content=r["content"],
+            rank=r["rank"],
+            source=r["source"] or "manual",
+            confidence=r["confidence"] or 1.0,
+        )
         for r in rows
     ]
 
-def recent(conn: sqlite3.Connection, *, since: str | None = None, limit: int = 20,
-           prefix_filter: list[str] | None = None, include_superseded: bool = False
-           ) -> list[EntryHit]:
+
+def recent(
+    conn: sqlite3.Connection,
+    *,
+    since: str | None = None,
+    limit: int = 20,
+    prefix_filter: list[str] | None = None,
+    include_superseded: bool = False,
+) -> list[EntryHit]:
     clauses = []
     args: list = []
     if since is not None:
-        clauses.append("timestamp >= ?"); args.append(since)
+        clauses.append("timestamp >= ?")
+        args.append(since)
     if prefix_filter:
         placeholders = ",".join("?" * len(prefix_filter))
         clauses.append(f"prefix IN ({placeholders})")
@@ -225,14 +276,21 @@ def recent(conn: sqlite3.Connection, *, since: str | None = None, limit: int = 2
     args.append(limit)
     rows = conn.execute(sql, args).fetchall()
     return [
-        EntryHit(id=r["id"], path=r["path"], timestamp=r["timestamp"],
-                 content=r["content"], rank=0.0,
-                 source=r["source"] or "manual", confidence=r["confidence"] or 1.0)
+        EntryHit(
+            id=r["id"],
+            path=r["path"],
+            timestamp=r["timestamp"],
+            content=r["content"],
+            rank=0.0,
+            source=r["source"] or "manual",
+            confidence=r["confidence"] or 1.0,
+        )
         for r in rows
     ]
 
 
 # ─── access log ─────────────────────────────────────────────────────────
+
 
 def track_access(conn: sqlite3.Connection, memory_id: str) -> None:
     now = __import__("datetime").datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M")
@@ -243,6 +301,7 @@ def track_access(conn: sqlite3.Connection, memory_id: str) -> None:
                access_count = access_count + 1, last_access = ?""",
         (memory_id, now, now, now),
     )
+
 
 def get_access_stats(conn: sqlite3.Connection, memory_id: str) -> dict | None:
     r = conn.execute("SELECT * FROM access_log WHERE memory_id=?", (memory_id,)).fetchone()

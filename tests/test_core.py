@@ -1,17 +1,16 @@
 """Tests for Mnemosyne core functionality."""
-
-from pathlib import Path
-
-import pytest
+from datetime import UTC
 
 
 def test_import():
-    from mnemosyne import Mnemosyne, __version__
+    from mnemosyne import __version__
+
     assert __version__ == "0.1.0"
 
 
 def test_write_and_read():
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
 
     entry_id = m.write(
@@ -29,12 +28,21 @@ def test_write_and_read():
 
 def test_search():
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
 
-    m.write("tool-pytest.md", "Pytest is used for testing.", tags=["testing"],
-            description="Pytest tool info")
-    m.write("user-preferences.md", "User prefers pytest over unittest.", tags=["prefs"],
-            description="User testing preferences")
+    m.write(
+        "tool-pytest.md",
+        "Pytest is used for testing.",
+        tags=["testing"],
+        description="Pytest tool info",
+    )
+    m.write(
+        "user-preferences.md",
+        "User prefers pytest over unittest.",
+        tags=["prefs"],
+        description="User testing preferences",
+    )
 
     results = m.search("pytest testing")
     assert len(results) > 0
@@ -43,6 +51,7 @@ def test_search():
 
 def test_list_files():
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
 
     files = m.list_files()
@@ -51,6 +60,7 @@ def test_list_files():
 
 def test_rebuild_index():
     from mnemosyne import Mnemosyne
+
     m = Mnemosyne()
 
     file_count, entry_count = m.rebuild_index()
@@ -60,20 +70,27 @@ def test_rebuild_index():
 
 def test_supersede():
     from mnemosyne import Mnemosyne
-    from mnemosyne.store import entries, fts, files as files_mod
+    from mnemosyne.store import entries, fts
 
     m = Mnemosyne()
     conn = fts.connect()
 
     # Create a file with initial entry
-    old_id = m.write("topic-test-supersede.md", "Old information.", tags=["test"],
-                     description="Test supersede semantics")
+    old_id = m.write(
+        "topic-test-supersede.md",
+        "Old information.",
+        tags=["test"],
+        description="Test supersede semantics",
+    )
 
     # Supersede it
     new_id = entries.supersede_entry(
-        conn, name="topic-test-supersede.md",
-        old_entry_id=old_id, new_content="Updated information.",
-        reason="Test supersede", tags=["test"],
+        conn,
+        name="topic-test-supersede.md",
+        old_entry_id=old_id,
+        new_content="Updated information.",
+        reason="Test supersede",
+        tags=["test"],
     )
     conn.close()
 
@@ -85,11 +102,12 @@ def test_supersede():
 
 
 def test_hotness():
+    from datetime import datetime, timedelta
+
     from mnemosyne.hotness import compute_hotness
-    from datetime import datetime, timezone, timedelta
 
     # Recent, high access
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     score = compute_hotness(100, now.isoformat())
     assert 0.9 < score <= 1.0
 

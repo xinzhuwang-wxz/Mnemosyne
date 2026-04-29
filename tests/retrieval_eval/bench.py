@@ -9,6 +9,7 @@ invoked as a script, it provisions a fresh temp store, seeds it from the
 fixtures, and runs the requested strategies over the queries — printing
 recall@K / MRR / mean latency.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -56,7 +57,7 @@ def _seed_store(store_dir: Path):
     for line in seed_text.splitlines():
         if line.startswith("=== FILE:") and line.endswith("==="):
             _flush()
-            current_file = line[len("=== FILE:"):-3].strip()
+            current_file = line[len("=== FILE:") : -3].strip()
         elif current_file is not None:
             current_lines.append(line)
     _flush()
@@ -66,10 +67,12 @@ def _seed_store(store_dir: Path):
     rel_path = FIXTURE_DIR / "seed_relations.json"
     if rel_path.exists():
         from mnemosyne import relations as _rel
+
         for rel in json.loads(rel_path.read_text()):
             try:
                 _rel.add_relation(
-                    rel["source_id"], rel["target_id"],
+                    rel["source_id"],
+                    rel["target_id"],
                     rel_type=rel.get("rel_type", "related_to"),
                     reason=rel.get("reason", ""),
                 )
@@ -113,16 +116,22 @@ def run_strategy(mnemosyne, queries: list[dict], strategy: str, top_k: int = 5) 
 
 def main():
     parser = argparse.ArgumentParser(description="Mnemosyne retrieval eval harness")
-    parser.add_argument("--strategies", default="bm25,hybrid,recent",
-                        help="Comma-separated strategy list")
+    parser.add_argument(
+        "--strategies", default="bm25,hybrid,recent", help="Comma-separated strategy list"
+    )
     parser.add_argument("--top-k", type=int, default=5)
-    parser.add_argument("--store", type=str, default=None,
-                        help="Existing store dir; if omitted, a fresh seeded store is provisioned")
+    parser.add_argument(
+        "--store",
+        type=str,
+        default=None,
+        help="Existing store dir; if omitted, a fresh seeded store is provisioned",
+    )
     args = parser.parse_args()
 
     if args.store:
         os.environ["MNEMOSYNE_ROOT"] = args.store
         from mnemosyne import Mnemosyne
+
         m = Mnemosyne()
     else:
         store_dir = Path(tempfile.mkdtemp(prefix="mnemosyne_eval_"))
@@ -150,12 +159,16 @@ def main():
             m.config.retrieval.auto_ratio_threshold = ratio
             r = run_strategy(m, queries, "auto", top_k=args.top_k)
             label = f"auto(ratio={ratio:.2f})"
-            print(f"{label:25} {r.recall_at_k:>10.2f} {r.mrr:>8.2f} "
-                  f"{r.mean_latency_ms:>10.1f} {r.n_queries:>5}")
+            print(
+                f"{label:25} {r.recall_at_k:>10.2f} {r.mrr:>8.2f} "
+                f"{r.mean_latency_ms:>10.1f} {r.n_queries:>5}"
+            )
         else:
             r = run_strategy(m, queries, strat, top_k=args.top_k)
-            print(f"{r.strategy:25} {r.recall_at_k:>10.2f} {r.mrr:>8.2f} "
-                  f"{r.mean_latency_ms:>10.1f} {r.n_queries:>5}")
+            print(
+                f"{r.strategy:25} {r.recall_at_k:>10.2f} {r.mrr:>8.2f} "
+                f"{r.mean_latency_ms:>10.1f} {r.n_queries:>5}"
+            )
 
 
 if __name__ == "__main__":

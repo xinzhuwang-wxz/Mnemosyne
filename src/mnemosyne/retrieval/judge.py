@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, Optional
 
 # ---------------------------------------------------------------------------
 # Dependency checks
@@ -30,6 +29,7 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Manifest helpers
 # ---------------------------------------------------------------------------
+
 
 def _build_manifest_text(manifest: list[dict[str, str]]) -> str:
     """Render a manifest list into a compact text block for the LLM prompt."""
@@ -51,9 +51,7 @@ def _build_manifest_text(manifest: list[dict[str, str]]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _select_via_llm(
-    query: str, manifest: list[dict[str, str]], max_files: int
-) -> list[str]:
+def _select_via_llm(query: str, manifest: list[dict[str, str]], max_files: int) -> list[str]:
     """Use litellm to pick the most relevant files."""
     if not _LITELLM_AVAILABLE:
         raise ImportError("litellm is required for LLM-based file selection.")
@@ -133,9 +131,7 @@ MOST RELEVANT FILES (max {max_files}):"""
 _WORD_RE = re.compile(r"\w+")
 
 
-def _select_by_filename(
-    query: str, manifest: list[dict[str, str]], max_files: int
-) -> list[str]:
+def _select_by_filename(query: str, manifest: list[dict[str, str]], max_files: int) -> list[str]:
     """Select files by matching query keywords against filenames.
 
     Splits filenames on ``-`` and ``_``, matches query tokens against
@@ -151,9 +147,7 @@ def _select_by_filename(
 
         # Tokenise the stem (remove .md extension)
         stem = path.removesuffix(".md")
-        stem_tokens = set(
-            t.lower() for t in re.split(r"[-_]+", stem) if t
-        )
+        stem_tokens = set(t.lower() for t in re.split(r"[-_]+", stem) if t)
         desc_tokens = set(_WORD_RE.findall(description.lower()))
         summary_tokens = set(_WORD_RE.findall(l1.lower()))
 
@@ -164,9 +158,7 @@ def _select_by_filename(
 
         # Bonus for prefix matches (e.g., query "user" matches "user-profile.md")
         prefix = stem.split("-")[0] if "-" in stem else ""
-        if prefix and any(
-            qt.startswith(prefix) or prefix.startswith(qt) for qt in query_tokens
-        ):
+        if prefix and any(qt.startswith(prefix) or prefix.startswith(qt) for qt in query_tokens):
             overlap += 3
 
         if overlap > 0:
@@ -186,7 +178,7 @@ def select_relevant(
     manifest: list[dict[str, str]],
     max_files: int = 5,
     *,
-    use_llm: Optional[bool] = None,
+    use_llm: bool | None = None,
 ) -> list[str]:
     """Select the most relevant memory files for a query.
 

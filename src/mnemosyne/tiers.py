@@ -69,6 +69,7 @@ def count_tokens(entry_id: str, tier: str, body: str) -> int:
         if tier in cache_entry:
             return cache_entry[tier]
     import tiktoken
+
     enc = tiktoken.get_encoding("cl100k_base")
     if tier == "L0":
         text = get_l0(entry_id, body)
@@ -93,6 +94,7 @@ def invalidate(entry_id: str) -> None:
 
 def warm_all(verbose: bool = False) -> tuple[int, int]:
     from .store import files as _files
+
     l0_count = 0
     l1_count = 0
     for f in _files.list_memory_files():
@@ -150,6 +152,7 @@ def _deterministic_l1(body: str) -> str:
 
 def _try_llm_l0(body: str) -> str | None:
     from .config import load
+
     cfg = load()
     model_cfg = cfg.model_for("default")
     if model_cfg is None or not model_cfg.model:
@@ -160,16 +163,19 @@ def _try_llm_l0(body: str) -> str | None:
 
     try:
         import litellm  # type: ignore[import-not-found]
+
         litellm.suppress_debug_info = True
         prompt = (
             f"Summarize the following memory entry in EXACTLY one sentence "
             f"of at most {L0_TARGET_TOKENS} tokens. No preamble, just the sentence:\n\n"
             f"{body[:2000]}"
         )
-        kwargs = {"model": model_cfg.model,
-                  "messages": [{"role": "user", "content": prompt}],
-                  "max_tokens": 60,
-                  "api_key": api_key}
+        kwargs = {
+            "model": model_cfg.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": 60,
+            "api_key": api_key,
+        }
         if model_cfg.base_url:
             kwargs["api_base"] = model_cfg.base_url
         response = litellm.completion(**kwargs)
@@ -182,6 +188,7 @@ def _try_llm_l0(body: str) -> str | None:
 
 def _try_llm_l1(body: str) -> str | None:
     from .config import load
+
     cfg = load()
     model_cfg = cfg.model_for("default")
     if model_cfg is None or not model_cfg.model:
@@ -192,15 +199,18 @@ def _try_llm_l1(body: str) -> str | None:
 
     try:
         import litellm  # type: ignore[import-not-found]
+
         litellm.suppress_debug_info = True
         prompt = (
             f"Summarize the following memory entry in 2-3 paragraphs, ~{L1_TARGET_TOKENS} "
             f"tokens total.  Preserve key facts, drop fluff:\n\n{body[:4000]}"
         )
-        kwargs = {"model": model_cfg.model,
-                  "messages": [{"role": "user", "content": prompt}],
-                  "max_tokens": 400,
-                  "api_key": api_key}
+        kwargs = {
+            "model": model_cfg.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": 400,
+            "api_key": api_key,
+        }
         if model_cfg.base_url:
             kwargs["api_base"] = model_cfg.base_url
         response = litellm.completion(**kwargs)

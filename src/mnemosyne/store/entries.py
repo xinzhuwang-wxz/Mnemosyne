@@ -12,13 +12,11 @@ import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 import frontmatter
 
 from . import files as files_mod
 from . import fts
-from .. import paths
 
 
 def _now_iso_minute() -> str:
@@ -31,8 +29,7 @@ def make_id(timestamp: str) -> str:
     return f"{compact}-{salt}"
 
 
-def create_file(conn: sqlite3.Connection, *, name: str, description: str,
-                tags: list[str]) -> Path:
+def create_file(conn: sqlite3.Connection, *, name: str, description: str, tags: list[str]) -> Path:
     if not description.strip():
         raise ValueError("description is required")
     prefix = files_mod.validate_prefix(name)
@@ -42,19 +39,36 @@ def create_file(conn: sqlite3.Connection, *, name: str, description: str,
             raise FileExistsError(f"{path.name} already exists")
         fm = files_mod.default_frontmatter(description=description, tags=tags)
         files_mod.write_file(path, fm, body="")
-        fts.upsert_file(conn, fts.FileRow(
-            path=path.name, prefix=prefix, description=description,
-            tags=" ".join(tags), status="active", entry_count=0,
-            created=fm["created"], updated=fm["updated"], needs_compact=0,
-        ))
+        fts.upsert_file(
+            conn,
+            fts.FileRow(
+                path=path.name,
+                prefix=prefix,
+                description=description,
+                tags=" ".join(tags),
+                status="active",
+                entry_count=0,
+                created=fm["created"],
+                updated=fm["updated"],
+                needs_compact=0,
+            ),
+        )
     from .. import index as _index
+
     _index.on_file_created(path.name, l0_summary=description)
     return path
 
 
-def append_entry(conn: sqlite3.Connection, *, name: str, content: str,
-                 tags: list[str], source: str = "manual", confidence: float = 1.0,
-                 soft_limit_tokens: int | None = None) -> str:
+def append_entry(
+    conn: sqlite3.Connection,
+    *,
+    name: str,
+    content: str,
+    tags: list[str],
+    source: str = "manual",
+    confidence: float = 1.0,
+    soft_limit_tokens: int | None = None,
+) -> str:
     path = files_mod.memory_path(name)
     if not path.exists():
         raise FileNotFoundError(f"{path.name} does not exist; call create_file first")
@@ -62,8 +76,11 @@ def append_entry(conn: sqlite3.Connection, *, name: str, content: str,
     ts = _now_iso_minute()
     entry_id = make_id(ts)
     heading = files_mod.render_heading(
-        timestamp=ts, entry_id=entry_id, tags=tags,
-        source=source, confidence=confidence,
+        timestamp=ts,
+        entry_id=entry_id,
+        tags=tags,
+        source=source,
+        confidence=confidence,
     )
     body = content.strip()
 
@@ -83,30 +100,51 @@ def append_entry(conn: sqlite3.Connection, *, name: str, content: str,
         files_mod.atomic_write_text(path, frontmatter.dumps(post) + "\n")
 
         fts.insert_entry(
-            conn, id=entry_id, path=path.name, prefix=prefix, timestamp=ts,
-            tags=" ".join(tags), content=body, source=source, confidence=confidence,
+            conn,
+            id=entry_id,
+            path=path.name,
+            prefix=prefix,
+            timestamp=ts,
+            tags=" ".join(tags),
+            content=body,
+            source=source,
+            confidence=confidence,
         )
-        fts.upsert_file(conn, fts.FileRow(
-            path=path.name, prefix=prefix,
-            description=str(post.metadata.get("description", "")),
-            tags=" ".join(post.metadata.get("tags", []) or []),
-            status=str(post.metadata.get("status", "active")),
-            entry_count=int(post.metadata.get("entry_count", 0)),
-            created=str(post.metadata.get("created", "")),
-            updated=str(post.metadata.get("updated", "")),
-            needs_compact=1 if post.metadata.get("needs_compact") else 0,
-        ))
+        fts.upsert_file(
+            conn,
+            fts.FileRow(
+                path=path.name,
+                prefix=prefix,
+                description=str(post.metadata.get("description", "")),
+                tags=" ".join(post.metadata.get("tags", []) or []),
+                status=str(post.metadata.get("status", "active")),
+                entry_count=int(post.metadata.get("entry_count", 0)),
+                created=str(post.metadata.get("created", "")),
+                updated=str(post.metadata.get("updated", "")),
+                needs_compact=1 if post.metadata.get("needs_compact") else 0,
+            ),
+        )
         entry_count_val = int(post.metadata.get("entry_count", 0))
     if entry_count_val % 5 == 0:
         from .. import index as _index
+
         _index.on_file_updated(path.name)
     return entry_id
 
 
-def supersede_entry(conn: sqlite3.Connection, *, name: str, old_entry_id: str,
-                    new_content: str, reason: str, tags: list[str] | None = None,
-                    source: str = "manual", confidence: float = 1.0) -> str:
+def supersede_entry(
+    conn: sqlite3.Connection,
+    *,
+    name: str,
+    old_entry_id: str,
+    new_content: str,
+    reason: str,
+    tags: list[str] | None = None,
+    source: str = "manual",
+    confidence: float = 1.0,
+) -> str:
     from .. import tiers as _tiers
+
     _tiers.invalidate(old_entry_id)
 
     path = files_mod.memory_path(name)
@@ -122,8 +160,11 @@ def supersede_entry(conn: sqlite3.Connection, *, name: str, old_entry_id: str,
         ts = _now_iso_minute()
         new_id = make_id(ts)
         new_heading = files_mod.render_heading(
-            timestamp=ts, entry_id=new_id, tags=tags or target.tags,
-            source=source, confidence=confidence,
+            timestamp=ts,
+            entry_id=new_id,
+            tags=tags or target.tags,
+            source=source,
+            confidence=confidence,
         )
 
         text = path.read_text()
@@ -136,7 +177,9 @@ def supersede_entry(conn: sqlite3.Connection, *, name: str, old_entry_id: str,
             text = text.replace(target.body, striked, 1)
 
         body = new_content.strip()
-        new_block = f"\n\n{new_heading}\n{body}\n<!-- supersedes: {old_entry_id}; reason: {reason} -->\n"
+        new_block = (
+            f"\n\n{new_heading}\n{body}\n<!-- supersedes: {old_entry_id}; reason: {reason} -->\n"
+        )
         if not text.endswith("\n"):
             text += "\n"
         text += new_block
@@ -149,24 +192,35 @@ def supersede_entry(conn: sqlite3.Connection, *, name: str, old_entry_id: str,
         fts.mark_superseded(conn, old_entry_id)
         prefix = files_mod.validate_prefix(name)
         fts.insert_entry(
-            conn, id=new_id, path=path.name, prefix=prefix, timestamp=ts,
-            tags=" ".join(tags or target.tags), content=body,
-            source=source, confidence=confidence,
+            conn,
+            id=new_id,
+            path=path.name,
+            prefix=prefix,
+            timestamp=ts,
+            tags=" ".join(tags or target.tags),
+            content=body,
+            source=source,
+            confidence=confidence,
         )
-        fts.upsert_file(conn, fts.FileRow(
-            path=path.name, prefix=prefix,
-            description=str(post.metadata.get("description", "")),
-            tags=" ".join(post.metadata.get("tags", []) or []),
-            status=str(post.metadata.get("status", "active")),
-            entry_count=int(post.metadata.get("entry_count", 0)),
-            created=str(post.metadata.get("created", "")),
-            updated=str(post.metadata.get("updated", "")),
-            needs_compact=1 if post.metadata.get("needs_compact") else 0,
-        ))
+        fts.upsert_file(
+            conn,
+            fts.FileRow(
+                path=path.name,
+                prefix=prefix,
+                description=str(post.metadata.get("description", "")),
+                tags=" ".join(post.metadata.get("tags", []) or []),
+                status=str(post.metadata.get("status", "active")),
+                entry_count=int(post.metadata.get("entry_count", 0)),
+                created=str(post.metadata.get("created", "")),
+                updated=str(post.metadata.get("updated", "")),
+                needs_compact=1 if post.metadata.get("needs_compact") else 0,
+            ),
+        )
     return new_id
 
 
 _STRIKE_RE = re.compile(r"~~(.+?)~~", re.DOTALL)
+
 
 def rebuild_index(conn: sqlite3.Connection) -> tuple[int, int]:
     conn.execute("DELETE FROM entries")
@@ -179,21 +233,34 @@ def rebuild_index(conn: sqlite3.Connection) -> tuple[int, int]:
         except ValueError:
             continue
         parsed = files_mod.read_file(path)
-        fts.upsert_file(conn, fts.FileRow(
-            path=path.name, prefix=prefix, description=parsed.description,
-            tags=" ".join(parsed.tags), status=parsed.status,
-            entry_count=len(parsed.entries), created=parsed.created,
-            updated=parsed.updated,
-            needs_compact=1 if parsed.needs_compact else 0,
-        ))
+        fts.upsert_file(
+            conn,
+            fts.FileRow(
+                path=path.name,
+                prefix=prefix,
+                description=parsed.description,
+                tags=" ".join(parsed.tags),
+                status=parsed.status,
+                entry_count=len(parsed.entries),
+                created=parsed.created,
+                updated=parsed.updated,
+                needs_compact=1 if parsed.needs_compact else 0,
+            ),
+        )
         file_count += 1
         for e in parsed.entries:
             superseded = 1 if (e.superseded_by or _is_striked(e.body)) else 0
             body_clean = _strip_strike(e.body) if superseded else e.body
             fts.insert_entry(
-                conn, id=e.id, path=path.name, prefix=prefix,
-                timestamp=e.timestamp, tags=" ".join(e.tags),
-                content=body_clean, source=e.source, confidence=e.confidence,
+                conn,
+                id=e.id,
+                path=path.name,
+                prefix=prefix,
+                timestamp=e.timestamp,
+                tags=" ".join(e.tags),
+                content=body_clean,
+                source=e.source,
+                confidence=e.confidence,
                 superseded=superseded,
             )
             entry_count += 1
@@ -203,6 +270,7 @@ def rebuild_index(conn: sqlite3.Connection) -> tuple[int, int]:
 def _is_striked(body: str) -> bool:
     s = body.strip()
     return s.startswith("~~") and s.endswith("~~")
+
 
 def _strip_strike(body: str) -> str:
     return _STRIKE_RE.sub(r"\1", body)

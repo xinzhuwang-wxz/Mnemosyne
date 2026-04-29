@@ -30,12 +30,20 @@ TEMPORAL_WORDS_RE = re.compile(
 @register_strategy("auto")
 class AgenticAutoStrategy:
     """Marker class for registry; entry point is the ``search`` function."""
-    pass
 
 
-def search(mnemosyne, query, *, top_k: int = 10, ratio_threshold: float = 0.83,
-           predicates=None, expand_relations: int = 0, max_tokens=None,
-           context=None) -> RetrievalResult:
+
+def search(
+    mnemosyne,
+    query,
+    *,
+    top_k: int = 10,
+    ratio_threshold: float = 0.83,
+    predicates=None,
+    expand_relations: int = 0,
+    max_tokens=None,
+    context=None,
+) -> RetrievalResult:
     """Agentic auto retrieval — structural-signal escalation."""
     cfg = getattr(mnemosyne, "config", None)
     if cfg is not None:
@@ -61,9 +69,15 @@ def search(mnemosyne, query, *, top_k: int = 10, ratio_threshold: float = 0.83,
         initial = "hybrid"
     metadata["initial_strategy"] = initial
 
-    results = _run(mnemosyne, query, initial, top_k=top_k,
-                   predicates=predicates, expand_relations=expand_relations,
-                   max_tokens=max_tokens)
+    results = _run(
+        mnemosyne,
+        query,
+        initial,
+        top_k=top_k,
+        predicates=predicates,
+        expand_relations=expand_relations,
+        max_tokens=max_tokens,
+    )
 
     # Tier 2: evaluate
     eval_signal = _evaluate(results, ratio_threshold)
@@ -75,28 +89,39 @@ def search(mnemosyne, query, *, top_k: int = 10, ratio_threshold: float = 0.83,
     else:
         metadata["escalated"] = True
         if eval_signal == "zero":
-            results = _run(mnemosyne, query, "hybrid", top_k=top_k,
-                           predicates=None,  # drop predicates
-                           expand_relations=expand_relations,
-                           max_tokens=max_tokens)
-            metadata["escalation_path"].append({"step": "broaden_filters",
-                                                 "reason": "zero results"})
+            results = _run(
+                mnemosyne,
+                query,
+                "hybrid",
+                top_k=top_k,
+                predicates=None,  # drop predicates
+                expand_relations=expand_relations,
+                max_tokens=max_tokens,
+            )
+            metadata["escalation_path"].append(
+                {"step": "broaden_filters", "reason": "zero results"}
+            )
             if not results:
-                results = _run(mnemosyne, query, "recent", top_k=top_k,
-                               max_tokens=max_tokens)
-                metadata["escalation_path"].append({"step": "fallback_recent",
-                                                     "reason": "still zero after broaden"})
+                results = _run(mnemosyne, query, "recent", top_k=top_k, max_tokens=max_tokens)
+                metadata["escalation_path"].append(
+                    {"step": "fallback_recent", "reason": "still zero after broaden"}
+                )
                 metadata["final_strategy"] = "hybrid+broaden+recent"
             else:
                 metadata["final_strategy"] = "hybrid+broaden"
         elif eval_signal == "few":
-            expanded = _run(mnemosyne, query, initial, top_k=top_k,
-                            predicates=predicates,
-                            expand_relations=max(1, expand_relations),
-                            max_tokens=max_tokens)
-            metadata["escalation_path"].append({"step": "expand_relations",
-                                                 "depth": 1,
-                                                 "reason": "few results"})
+            expanded = _run(
+                mnemosyne,
+                query,
+                initial,
+                top_k=top_k,
+                predicates=predicates,
+                expand_relations=max(1, expand_relations),
+                max_tokens=max_tokens,
+            )
+            metadata["escalation_path"].append(
+                {"step": "expand_relations", "depth": 1, "reason": "few results"}
+            )
             if len(expanded) > len(results):
                 results = expanded
                 metadata["final_strategy"] = f"{initial}+expand1"
@@ -109,8 +134,7 @@ def search(mnemosyne, query, *, top_k: int = 10, ratio_threshold: float = 0.83,
             judge_results = _try_judge(mnemosyne, query, results, top_k=top_k)
             if judge_results is not None:
                 results = judge_results
-                metadata["escalation_path"].append({"step": "judge",
-                                                     "reason": "flat top-3"})
+                metadata["escalation_path"].append({"step": "judge", "reason": "flat top-3"})
                 metadata["final_strategy"] = f"{initial}+judge"
             else:
                 metadata["final_strategy"] = initial
@@ -126,29 +150,37 @@ def search(mnemosyne, query, *, top_k: int = 10, ratio_threshold: float = 0.83,
     )
 
 
-def _run(mnemosyne, query, strategy, *, top_k, predicates=None,
-         expand_relations=0, max_tokens=None) -> list[ScoredEntry]:
+def _run(
+    mnemosyne, query, strategy, *, top_k, predicates=None, expand_relations=0, max_tokens=None
+) -> list[ScoredEntry]:
     """Run a single strategy and convert dicts -> ScoredEntry."""
     # Recursion guard: agentic must never call back into "auto"
     assert strategy != "auto", "agentic._run received strategy='auto' — recursion guard"
     raw = mnemosyne.search(
-        query, strategy=strategy, top_k=top_k,
-        predicates=predicates, expand_relations=expand_relations,
+        query,
+        strategy=strategy,
+        top_k=top_k,
+        predicates=predicates,
+        expand_relations=expand_relations,
         max_tokens=max_tokens,
     )
     out = []
     for r in raw:
         raw_rank = r.get("rank", 0) or 0
         combined = float(raw_rank)
-        out.append(ScoredEntry(
-            id=r["id"], path=r["path"], content=r.get("content", ""),
-            timestamp=r.get("timestamp", None),
-            scores=ScoreBreakdown(combined=combined),
-            rank=int(combined),
-            tier_used=r.get("tier_used", "L2"),
-            source=r.get("source", "manual"),
-            confidence=r.get("confidence", 1.0),
-        ))
+        out.append(
+            ScoredEntry(
+                id=r["id"],
+                path=r["path"],
+                content=r.get("content", ""),
+                timestamp=r.get("timestamp", None),
+                scores=ScoreBreakdown(combined=combined),
+                rank=int(combined),
+                tier_used=r.get("tier_used", "L2"),
+                source=r.get("source", "manual"),
+                confidence=r.get("confidence", 1.0),
+            )
+        )
     return out
 
 
@@ -173,13 +205,13 @@ def _try_judge(mnemosyne, query, candidates, *, top_k) -> list[ScoredEntry] | No
     """
     try:
         from .judge import select_relevant
+
         cfg = getattr(mnemosyne, "config", None)
         model = cfg.model_for("default") if cfg else None
         if model is None or not getattr(model, "model", None):
             return None
         manifest = [
-            {"id": e.id, "path": e.path, "snippet": (e.content or "")[:200]}
-            for e in candidates
+            {"id": e.id, "path": e.path, "snippet": (e.content or "")[:200]} for e in candidates
         ]
         ranked_paths = select_relevant(query, manifest, max_files=top_k, use_llm=True)
         # select_relevant returns paths; map back to ScoredEntry by path

@@ -24,15 +24,12 @@ from __future__ import annotations
 import re
 import sys
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
-from . import paths
+from .config import Config
+from .config import load as load_config
 from .store import files as files_mod
 from .store import fts as fts_mod
-from .store import entries as entries_mod
-from .config import load as load_config, Config, CompactConfig
-
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -51,10 +48,12 @@ _NOUN_PHRASE_RE = re.compile(
     r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\b"  # proper-noun sequences
 )
 
+
 # litellm availability — checked lazily to avoid import-time noise
 def _litellm_available() -> bool:
     try:
         import litellm  # noqa: F401
+
         return True
     except ImportError:
         return False
@@ -142,7 +141,9 @@ def _fact_loss_ratio(original: str, compacted: str) -> float:
     return len(lost) / len(before)
 
 
-def _build_entry_chain(entries: list[files_mod.ParsedEntry]) -> dict[str, list[files_mod.ParsedEntry]]:
+def _build_entry_chain(
+    entries: list[files_mod.ParsedEntry],
+) -> dict[str, list[files_mod.ParsedEntry]]:
     """Group entries into chains: superseded → … → successor.
 
     Each chain ends with the *last* non-superseded entry.  The last entry
@@ -228,9 +229,7 @@ def _llm_merge(
     if not api_key or not _litellm_available():
         return _heuristic_merge(old_entries, new_entry)
 
-    old_text = "\n\n---\n\n".join(
-        f"[{e.timestamp}] {e.body}" for e in old_entries
-    )
+    old_text = "\n\n---\n\n".join(f"[{e.timestamp}] {e.body}" for e in old_entries)
     prompt = _MERGE_PROMPT.format(
         old_entries=old_text,
         new_entry=f"[{new_entry.timestamp}] {new_entry.body}",
@@ -242,6 +241,7 @@ def _llm_merge(
 
     try:
         import litellm
+
         litellm.suppress_debug_info = True
 
         response = litellm.completion(
@@ -372,8 +372,7 @@ def compact_file(path: str, *, config: Config | None = None) -> CompactionStats:
 
             # Only merge entries that precede the successor in time
             mergeable = [
-                e for e in old_chain
-                if e.id != successor.id and e.timestamp <= successor.timestamp
+                e for e in old_chain if e.id != successor.id and e.timestamp <= successor.timestamp
             ]
             if not mergeable:
                 continue

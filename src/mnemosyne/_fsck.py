@@ -15,7 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import paths
-from .store import files as files_mod, fts as fts_mod, git as git_store
+from .store import files as files_mod
+from .store import fts as fts_mod
+from .store import git as git_store
 
 
 @dataclass
@@ -58,9 +60,7 @@ def _check_markdown_vs_fts() -> FsckCheck:
             ).fetchone()
             fts_count = row[0] if row else 0
             if len(parsed.entries) != fts_count:
-                mismatches.append(
-                    f"{path.name}: markdown={len(parsed.entries)} vs fts={fts_count}"
-                )
+                mismatches.append(f"{path.name}: markdown={len(parsed.entries)} vs fts={fts_count}")
         if mismatches:
             return FsckCheck(
                 name="entry-count parity (markdown vs FTS5)",
@@ -74,6 +74,7 @@ def _check_markdown_vs_fts() -> FsckCheck:
 
 def _check_index_vs_files() -> FsckCheck:
     from ._db import get_config
+
     index_path = get_config().store_root / ".index.md"
     files_on_disk = {p.name for p in files_mod.list_memory_files()}
     if not index_path.exists():
@@ -86,6 +87,7 @@ def _check_index_vs_files() -> FsckCheck:
             )
         return FsckCheck(name=".index.md ↔ files", passed=True, detail="index not present (skip)")
     from .index import read_index
+
     state = read_index()
     indexed = {Path(e.path).name for e in state.entries}
     missing = files_on_disk - indexed
@@ -112,6 +114,7 @@ def _check_relations_sync() -> FsckCheck:
             detail=f"could not parse: {exc}",
         )
     from . import relations as rel_mod
+
     conn = rel_mod._get_conn(read_only=True)  # type: ignore[attr-defined]
     if conn is None:
         return FsckCheck(name=".relations.json sidecar", passed=True)
@@ -164,9 +167,9 @@ def _check_git_clean() -> FsckCheck:
         # No commits yet or other transient git error — skip
         return FsckCheck(name="git clean", passed=True, detail="no commits yet (skip)")
     derived_uncommitted = [
-        p for p in (diff.added + diff.modified)
-        if p.endswith((".db", ".db-shm", ".db-wal"))
-        or p.startswith(".tiers/")
+        p
+        for p in (diff.added + diff.modified)
+        if p.endswith((".db", ".db-shm", ".db-wal")) or p.startswith(".tiers/")
     ]
     if derived_uncommitted:
         return FsckCheck(

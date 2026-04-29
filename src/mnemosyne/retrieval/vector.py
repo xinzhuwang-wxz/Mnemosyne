@@ -13,11 +13,9 @@ import math
 import re
 import time
 from collections import Counter
-from pathlib import Path
-from typing import Optional
 
-from mnemosyne.retrieval.models import ScoreBreakdown, ScoredEntry
 from mnemosyne.retrieval.embeddings import EmbeddingBackend, get_backend
+from mnemosyne.retrieval.models import ScoreBreakdown, ScoredEntry
 
 # ---------------------------------------------------------------------------
 # Dependency checks
@@ -48,9 +46,31 @@ except ImportError:
 # doesn't grow too large while still filtering noise.
 _STOP_WORDS: frozenset[str] = frozenset(
     {
-        "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
-        "has", "he", "in", "is", "it", "its", "of", "on", "that", "the",
-        "to", "was", "were", "will", "with",
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "from",
+        "has",
+        "he",
+        "in",
+        "is",
+        "it",
+        "its",
+        "of",
+        "on",
+        "that",
+        "the",
+        "to",
+        "was",
+        "were",
+        "will",
+        "with",
     }
 )
 
@@ -113,7 +133,7 @@ def embed_text_openai(
     text: str,
     *,
     model: str = "text-embedding-3-small",
-    api_key: Optional[str] = None,
+    api_key: str | None = None,
 ) -> list[float]:
     """Create an embedding vector using the OpenAI API.
 
@@ -174,7 +194,9 @@ class SimpleVectorIndex:
         the model's output dimension.
     """
 
-    def __init__(self, dim: Optional[int] = None, backend: Optional[EmbeddingBackend] = None) -> None:
+    def __init__(
+        self, dim: int | None = None, backend: EmbeddingBackend | None = None
+    ) -> None:
         if not _NUMPY_AVAILABLE:
             raise ImportError(
                 "numpy is required for SimpleVectorIndex. "
@@ -187,7 +209,7 @@ class SimpleVectorIndex:
         # Keep per-document token sets for corpus-level IDF computation.
         self._doc_tokens: list[set[str]] = []
         self._vocabulary: dict[str, int] = {}  # term -> dimension index
-        self._idf: Optional[np.ndarray] = None
+        self._idf: np.ndarray | None = None
         self._backend: EmbeddingBackend = backend if backend is not None else get_backend("tfidf")
 
     # ------------------------------------------------------------------
@@ -197,7 +219,7 @@ class SimpleVectorIndex:
     def __len__(self) -> int:
         return len(self._ids)
 
-    def add(self, id: str, text: str, embedding: Optional[list[float]] = None) -> None:
+    def add(self, id: str, text: str, embedding: list[float] | None = None) -> None:
         """Add a document to the index.
 
         Parameters
@@ -219,9 +241,7 @@ class SimpleVectorIndex:
         if embedding is not None:
             emb = np.asarray(embedding, dtype=np.float64)
             if self._dim is not None and emb.shape[0] != self._dim:
-                raise ValueError(
-                    f"Embedding dimension {emb.shape[0]} != index dim {self._dim}"
-                )
+                raise ValueError(f"Embedding dimension {emb.shape[0]} != index dim {self._dim}")
             self._dim = emb.shape[0]
             self._embeddings.append(emb)
         else:
@@ -276,9 +296,7 @@ class SimpleVectorIndex:
     # Search
     # ------------------------------------------------------------------
 
-    def search(
-        self, query_vector: list[float], top_k: int = 10
-    ) -> list[tuple[str, float]]:
+    def search(self, query_vector: list[float], top_k: int = 10) -> list[tuple[str, float]]:
         """Find the *top_k* nearest neighbours by cosine similarity.
 
         Parameters
