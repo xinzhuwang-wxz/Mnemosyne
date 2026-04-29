@@ -668,6 +668,25 @@ def migrate_from_oc(
             console.print(f"  • {name}")
 
 
+@migrate_app.command("from-hermes")
+@_handle_errors
+def migrate_from_hermes(
+    path: str = typer.Argument(..., help="Hermes root (e.g. ~/.hermes)"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Plan only; don't write."),
+):
+    """Port a Hermes Agent memory store into Mnemosyne.
+
+    Reads ``memories/USER.md`` and ``memories/MEMORY.md`` (facts split on
+    ``§``). Each fact is routed via inline ``[oc: <path>]`` hints when
+    present, falling back to the heuristic 7-prefix remap.
+    """
+    from mnemosyne.migrate.hermes import run as _run
+
+    m = _get_mnemosyne()
+    report = _run(Path(path).expanduser(), dry_run=dry_run, mnemosyne=m)
+    console.print(report.summary())
+
+
 # ─── sources ───────────────────────────────────────────────────────────
 
 sources_app = typer.Typer(
