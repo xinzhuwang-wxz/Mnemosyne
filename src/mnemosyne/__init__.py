@@ -139,6 +139,26 @@ class Mnemosyne:
         top_k = top_k or self.config.retrieval.default_top_k
         strategy = strategy or self.config.retrieval.strategy
 
+        # Agentic auto router
+        if strategy == "auto":
+            from .retrieval import agentic
+            result = agentic.search(
+                self, query,
+                top_k=top_k,
+                predicates=predicates,
+                expand_relations=expand_relations,
+                max_tokens=max_tokens,
+                context=context,
+            )
+            return [
+                {"id": e.id, "path": e.path, "content": (e.content or "")[:200],
+                 "rank": e.rank, "source": getattr(e, "source", "manual"),
+                 "confidence": getattr(e, "confidence", 1.0),
+                 "tier_used": getattr(e, "tier_used", "L2"),
+                 "timestamp": getattr(e, "timestamp", "")}
+                for e in result.results
+            ]
+
         # When relation expansion or max_tokens is requested, route through HybridRetriever
         if expand_relations > 0 or max_tokens is not None:
             from .retrieval.hybrid import HybridRetriever
