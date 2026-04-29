@@ -83,6 +83,22 @@ class GitConfig:
 
 
 @dataclass
+class SourcesConfig:
+    dedup_window_seconds: int = 3600
+    """Cross-source fingerprint dedup window. Daemon-lifetime in-memory only."""
+
+    raw_archive_days: int = 7
+    """Days a Source's raw_archive/ ring buffer keeps payloads.
+
+    Sources opt into this by writing under their own directory; not enforced
+    by core.
+    """
+
+    enabled: list[str] = field(default_factory=list)
+    """Reserved: source names that should auto-start. Not wired in v0.4."""
+
+
+@dataclass
 class Config:
     models: dict[str, ModelConfig] = field(default_factory=dict)
     store: StoreConfig = field(default_factory=StoreConfig)
@@ -91,6 +107,7 @@ class Config:
     compact: CompactConfig = field(default_factory=CompactConfig)
     mcp: MCPConfig = field(default_factory=MCPConfig)
     git: GitConfig = field(default_factory=GitConfig)
+    sources: SourcesConfig = field(default_factory=SourcesConfig)
 
     def model_for(self, stage: str) -> ModelConfig:
         return self.models.get(stage) or self.models.get("default") or ModelConfig()
@@ -150,6 +167,10 @@ def load(path: Path | None = None) -> Config:
         ),
         git=_build_dataclass(
             GitConfig, raw.get("git", {}) if isinstance(raw.get("git"), dict) else {}
+        ),
+        sources=_build_dataclass(
+            SourcesConfig,
+            raw.get("sources", {}) if isinstance(raw.get("sources"), dict) else {},
         ),
     )
 
