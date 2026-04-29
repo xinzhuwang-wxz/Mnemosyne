@@ -282,60 +282,24 @@ def _build_recent_activity(mcp, config: Config):
 
 def _build_get_context(mcp, config: Config):
     @mcp.tool()
-    def get_context() -> dict[str, Any]:
-        """Get a combined snapshot: memory index + recent activity.
+    def get_context(budget_tokens: int = 2000) -> dict[str, Any]:
+        """Get a bootstrap prompt for the agent's system message.
 
-        This is the recommended tool for agents that want a quick overview
-        of the entire memory store. Returns:
-        - The memory index summary
-        - The 10 most recent entries across all files
-        - Whether any files need compaction
+        Returns a token-budgeted prompt assembling the memory index,
+        recent activity, and high-attention entries.  Use this as the
+        agent's first system-message context on session start.
         """
+        from . import context as _ctx
         from .index import read_index
-
-        m = _get_mnemosyne(config)
-
-        # Index snapshot
+        prompt = _ctx.bootstrap(budget_tokens=budget_tokens if budget_tokens > 0 else 2000)
         idx = read_index()
-        index_summary = {
-            "total_files": len(idx.entries),
-            "needs_compact": idx.needs_compact,
-            "last_rebuilt": idx.last_rebuilt.isoformat() if idx.last_rebuilt else None,
-            "files": [
-                {
-                    "title": e.title,
-                    "path": e.path,
-                    "l1_summary": e.l1_summary,
-                }
-                for e in idx.entries
-            ],
-        }
-
-        # Recent activity
-        conn = m._fts.connect()
-        try:
-            recent_hits = m._fts.recent(conn, limit=10)
-            recent = [
-                {
-                    "id": h.id,
-                    "path": h.path,
-                    "timestamp": h.timestamp,
-                    "content": h.content[:200],
-                    "source": h.source,
-                }
-                for h in recent_hits
-            ]
-        finally:
-            conn.close()
-
-        # Files needing compaction
-        files = m.list_files()
-        needs_compact = [f["path"] for f in files if f.get("needs_compact")]
-
         return {
-            "index": index_summary,
-            "recent_entries": recent,
-            "needs_compact": needs_compact,
+            "prompt": prompt,
+            "budget_tokens": budget_tokens,
+            "index": {
+                "total_files": len(idx.entries),
+                "needs_compact": idx.needs_compact,
+            },
         }
 
     return get_context
