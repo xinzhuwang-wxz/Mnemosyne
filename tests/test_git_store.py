@@ -64,3 +64,52 @@ def test_log_parses_prefixes(git_repo):
     assert len(entries) == 2
     assert entries[0].kind == "supersede"
     assert entries[1].kind == "add"
+
+
+def test_mnemosyne_init_creates_repo(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    Mnemosyne()
+    assert (tmp_path / ".git").exists()
+    assert (tmp_path / ".gitignore").exists()
+
+
+def test_mnemosyne_init_skips_when_disabled(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    from mnemosyne.config import Config, GitConfig
+    cfg = Config()
+    cfg.git = GitConfig(auto_init=False)
+    Mnemosyne(config=cfg)
+    assert not (tmp_path / ".git").exists()
+
+
+def test_cli_diff_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    import subprocess
+    result = subprocess.run(
+        [".venv/bin/mnemosyne", "diff"],
+        capture_output=True, text=True,
+        cwd="/Users/bamboo/Githubs/mnemosyne",
+        env={**os.environ, "MNEMOSYNE_ROOT": str(tmp_path)},
+    )
+    assert result.returncode == 0
+
+
+def test_cli_commit_rejects_bad_prefix(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    # First create the repo via Mnemosyne
+    from mnemosyne import Mnemosyne
+    Mnemosyne()
+    # Add a tracked change
+    (tmp_path / "memory" / "user-x.md").parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "memory" / "user-x.md").write_text("hi")
+    import subprocess
+    result = subprocess.run(
+        [".venv/bin/mnemosyne", "commit", "-m", "no prefix"],
+        capture_output=True, text=True,
+        cwd="/Users/bamboo/Githubs/mnemosyne",
+        env={**os.environ, "MNEMOSYNE_ROOT": str(tmp_path)},
+    )
+    assert result.returncode != 0
+    assert "must start with" in (result.stdout + result.stderr)

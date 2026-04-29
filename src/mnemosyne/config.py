@@ -67,6 +67,18 @@ class MCPConfig:
 
 
 @dataclass
+class GitConfig:
+    auto_init: bool = True
+    """Auto-init a git repo at store_root on first use."""
+
+    auto_commit_mode: str = "off"  # "off" | "batched" | "per-op"
+    """Commit policy. v0.2 ships 'off' as default; batched is wired in v0.3."""
+
+    batch_threshold_writes: int = 10
+    batch_idle_seconds: int = 300
+
+
+@dataclass
 class Config:
     models: dict[str, ModelConfig] = field(default_factory=dict)
     store: StoreConfig = field(default_factory=StoreConfig)
@@ -74,6 +86,7 @@ class Config:
     extraction: ExtractionConfig = field(default_factory=ExtractionConfig)
     compact: CompactConfig = field(default_factory=CompactConfig)
     mcp: MCPConfig = field(default_factory=MCPConfig)
+    git: GitConfig = field(default_factory=GitConfig)
 
     def model_for(self, stage: str) -> ModelConfig:
         return self.models.get(stage) or self.models.get("default") or ModelConfig()
@@ -118,6 +131,7 @@ def load(path: Path | None = None) -> Config:
         extraction=_build_dataclass(ExtractionConfig, raw.get("extraction", {}) if isinstance(raw.get("extraction"), dict) else {}),
         compact=_build_dataclass(CompactConfig, raw.get("compact", {}) if isinstance(raw.get("compact"), dict) else {}),
         mcp=_build_dataclass(MCPConfig, raw.get("mcp", {}) if isinstance(raw.get("mcp"), dict) else {}),
+        git=_build_dataclass(GitConfig, raw.get("git", {}) if isinstance(raw.get("git"), dict) else {}),
     )
 
 

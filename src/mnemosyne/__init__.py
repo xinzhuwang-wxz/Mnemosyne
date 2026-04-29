@@ -36,6 +36,15 @@ class Mnemosyne:
         configure(self._store_cfg)
         ensure_dirs()
 
+        # Auto-initialize git repo if configured (v1.0 design §5.1)
+        if self.config.git.auto_init:
+            from .store import git as _git_store
+            try:
+                _git_store.init(root)
+            except Exception as exc:
+                import logging
+                logging.getLogger("mnemosyne").warning("git auto-init failed: %s", exc)
+
         # Lazy imports
         from .store import entries, fts
         self._entries = entries
