@@ -51,3 +51,14 @@ def test_export_includes_relations_json(tmp_path, monkeypatch):
     target = tmp_path / "export_dest"
     m.export(target)
     assert (target / "memory" / ".relations.json").exists()
+
+
+def test_cli_fsck_zero_exit_on_clean_store(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    Mnemosyne().write("user-x.md", "x", description="x")
+    import subprocess, os
+    env = os.environ.copy()
+    env["MNEMOSYNE_ROOT"] = str(tmp_path)
+    result = subprocess.run([".venv/bin/mnemosyne", "fsck"], capture_output=True, text=True, env=env)
+    assert result.returncode == 0

@@ -377,6 +377,45 @@ def git_log(
         console.print(f"[dim]{e.timestamp}[/dim] [bold]{e.sha[:8]}[/bold] [cyan]{e.kind:10}[/cyan] {e.message}")
 
 
+# ─── fsck ───────────────────────────────────────────────────────────────
+
+@app.command()
+@_handle_errors
+def fsck():
+    """Run storage invariant checks."""
+    m = _get_mnemosyne()
+    report = m.fsck()
+    for check in report.checks:
+        icon = "[green]✓[/green]" if check.passed else "[red]✗[/red]"
+        console.print(f"{icon} {check.name}")
+        if check.detail:
+            console.print(f"  [dim]{check.detail}[/dim]")
+    if not report.ok:
+        raise typer.Exit(1)
+
+
+# ─── export ─────────────────────────────────────────────────────────────
+
+@app.command()
+@_handle_errors
+def export(target_dir: str = typer.Argument(...)):
+    """Export markdown + relations.json to target_dir (excludes SQLite, .tiers/)."""
+    m = _get_mnemosyne()
+    m.export(target_dir)
+    console.print(f"[green]✓[/green] exported to {target_dir}")
+
+
+# ─── reindex ────────────────────────────────────────────────────────────
+
+@app.command()
+@_handle_errors
+def reindex(from_markdown: bool = typer.Option(True, "--from-markdown")):
+    """Drop SQLite + tier cache, rebuild from markdown."""
+    m = _get_mnemosyne()
+    fc, ec = m.reindex(from_markdown=from_markdown)
+    console.print(f"[green]✓[/green] reindexed: {fc} files, {ec} entries")
+
+
 def main():
     app()
 
