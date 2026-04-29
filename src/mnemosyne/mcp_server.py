@@ -177,6 +177,7 @@ def _build_read_memory(mcp, config: Config):
         tail_n: int = 0,
         since: str = "",
         until: str = "",
+        tier: str = "L2",
     ) -> dict[str, Any]:
         """Read a memory file. Returns all entries by default.
 
@@ -192,6 +193,8 @@ def _build_read_memory(mcp, config: Config):
             Only return entries at or after this timestamp.
         until:
             ISO datetime string. Only return entries at or before this timestamp.
+        tier:
+            'L2' (default, full body) | 'L1' (~200 token overview) | 'L0' (~20 token abstract).
         """
         m = _get_mnemosyne(config)
         result = m.read(path, tail_n=0)  # Get all entries first
@@ -209,6 +212,16 @@ def _build_read_memory(mcp, config: Config):
         if tail_n > 0:
             entries = entries[-tail_n:]
 
+        # Tier transformation
+        if tier.upper() != "L2":
+            from mnemosyne import tiers
+            for e in entries:
+                if tier.upper() == "L0":
+                    e["body"] = tiers.get_l0(e["id"], e.get("body", ""))
+                elif tier.upper() == "L1":
+                    e["body"] = tiers.get_l1(e["id"], e.get("body", ""))
+                e["tier"] = tier.upper()
+
         result["entries"] = entries
         result["filtered_count"] = len(entries)
         return result
@@ -221,9 +234,12 @@ def _build_search(mcp, config: Config):
     def search(
         query: str,
         top_k: int = 5,
-        strategy: str = "bm25",
+        strategy: str = "auto",
+        source_filter: str = "",
+        max_tokens: int = 0,
+        expand_relations: int = 0,
     ) -> list[dict[str, Any]]:
-        """Search memories using BM25 FTS5 (or other strategies).
+        """Search memories.
 
         Parameters
         ----------
@@ -232,13 +248,24 @@ def _build_search(mcp, config: Config):
         top_k:
             Maximum number of results to return (default: 5).
         strategy:
-            Search strategy. One of:
-            - ``"bm25"`` — FTS5 BM25 keyword search (default, fastest)
-            - ``"hybrid"`` — BM25 + vector + hotness (best quality)
-            - ``"recent"`` — most recent entries
+            Search strategy: 'auto' (default; agentic router), 'bm25', 'hybrid', 'recent'.
+        source_filter:
+            Only return entries with this #source: tag (e.g., 'screen', 'chat').
+        max_tokens:
+            Token budget; results are tier-fitted (L0/L1) within this limit.
+        expand_relations:
+            Walk N hops on the relation graph; neighbors appended after primary hits.
         """
         m = _get_mnemosyne(config)
-        return m.search(query, top_k=top_k, strategy=strategy)
+        kwargs: dict[str, Any] = {"top_k": top_k, "strategy": strategy}
+        if source_filter:
+            from mnemosyne.retrieval.predicates import SourceIs
+            kwargs["predicates"] = [SourceIs(source_filter)]
+        if max_tokens > 0:
+            kwargs["max_tokens"] = max_tokens
+        if expand_relations > 0:
+            kwargs["expand_relations"] = expand_relations
+        return m.search(query, **kwargs)
 
     return search
 
