@@ -35,7 +35,7 @@ class StoreConfig:
 @dataclass
 class RetrievalConfig:
     default_top_k: int = 10
-    strategy: str = "hybrid"      # bm25 | vector | hybrid | recent
+    strategy: str = "auto"        # bm25 | vector | hybrid | recent | auto
     bm25_weight: float = 0.4
     vector_weight: float = 0.3
     hotness_weight: float = 0.3
@@ -44,6 +44,9 @@ class RetrievalConfig:
     embedding_backend: str = "tfidf"
     embedding_model: str = "all-MiniLM-L6-v2"
     relation_decay: float = 0.7
+    auto_ratio_threshold: float = 0.83
+    auto_max_escalations: int = 2
+    auto_budget_ms: int = 200
 
 
 @dataclass
