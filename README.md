@@ -2,7 +2,7 @@
 
 > Local-first, agent-agnostic memory infrastructure for AI agents.
 
-**Status**: v0.3 alpha — actively developed, public stable release at v1.0.
+**Status**: v0.4 alpha — actively developed, public stable release at v1.0.
 
 Mnemosyne is the substrate agents use for persistent memory:
 
@@ -118,6 +118,9 @@ diff commit log                       (git wrapper)
 bootstrap expand                      (token-budgeted context)
 why as-of relate                      (provenance + relations)
 extract compact warm-tiers            (intelligence)
+sources list|health|start|stop        (signal sources)
+screen --watch                        (mac screen capture; sibling pkg)
+migrate from-openchronicle PATH       (port an OC store)
 eval                                  (retrieval benchmark)
 ```
 
@@ -152,14 +155,66 @@ auto (ratio=0.83)     0.60       0.32   2.0
 ```
 Run yourself: `mnemosyne eval`
 
+## Sources (v0.4)
+
+Anything emitting structured signals can flow into Mnemosyne via the
+`Source` protocol. The reference implementation is a 30-line log tail;
+the proof-point is `mnemosyne-source-mac` (sibling repo) for screen
+capture.
+
+```python
+from mnemosyne import Mnemosyne
+from mnemosyne.sources.demo_log import LogTailSource
+
+m = Mnemosyne()
+m.sources.register(LogTailSource("/var/log/agent.log"))
+m.sources.start()
+# Log lines are now searchable + traceable via m.history.why
+```
+
+```bash
+# Inspect
+mnemosyne sources list
+mnemosyne sources health --json
+
+# macOS screen capture (requires sibling package)
+pip install mnemosyne-source-mac
+mnemosyne screen --watch
+```
+
+Migration:
+
+```bash
+mnemosyne migrate from-openchronicle ~/.openchronicle --dry-run
+mnemosyne migrate from-openchronicle ~/.openchronicle
+```
+
+OC and Mnemosyne share the markdown format and 7-prefix layout, so
+migration is file-level + reindex. Idempotent on re-runs.
+
+See [docs/sources.md](docs/sources.md) for the protocol contract and
+the custom-source cookbook.
+
+## Privacy defaults
+
+- All memory data lives under `~/.mnemosyne/` (or `MNEMOSYNE_ROOT`).
+- No telemetry, no analytics, no auto-uploads.
+- LLM calls are explicit and configurable; offline-by-default works.
+- **Screen capture: screenshot bytes OFF by default**
+  (`[sources.mac] include_screenshot = false`). Structured AX text
+  flows; pixel data does not.
+- `m.export()` excludes screenshots and source-private raw archives.
+
+Full contract: [docs/privacy.md](docs/privacy.md).
+
 ## Roadmap
 
 - **v0.2** — foundation surfacing + agent-native primitives + eval harness ✅
-- **v0.3 (now)** — agentic auto retrieval router (3-signal escalation) + relation-aware retrieval + token-budgeted search + 4 cheap extension points ✅
-- **v0.4** — judge as a registered strategy, MCP `as_of` / `provenance` tools, batched git auto-commit, vector-strategy facade routing, Source protocol + `mnemosyne-source-mac` (vendored from OpenChronicle)
-- **v1.0** — public PyPI release with full docs site + integration recipes (Claude Desktop / Cursor / Continue)
+- **v0.3** — agentic auto retrieval router (3-signal escalation) + relation-aware retrieval + token-budgeted search + 4 cheap extension points ✅
+- **v0.4 (now)** — Source/Sink/Daemon protocol + `LogTailSource` reference + `mnemosyne sources` CLI + OC migration + macOS CI lane + `docs/sources.md` + `docs/privacy.md` ✅. Sibling repo `mnemosyne-source-mac` (Swift screen capture) lands in parallel.
+- **v1.0** — public PyPI release with full docs site + integration recipes (Claude Desktop / Cursor / Continue), comparison matrix, Hermes migration, deferred-backlog roadmap.
 
-See [CHANGELOG](CHANGELOG.md), [docs/retrieval.md](docs/retrieval.md), [docs/history.md](docs/history.md), and [`docs/superpowers/specs/`](docs/superpowers/specs/) for design docs.
+See [CHANGELOG](CHANGELOG.md), [docs/retrieval.md](docs/retrieval.md), [docs/history.md](docs/history.md), [docs/sources.md](docs/sources.md), [docs/privacy.md](docs/privacy.md), and [`docs/superpowers/specs/`](docs/superpowers/specs/) for design docs.
 
 ## License
 

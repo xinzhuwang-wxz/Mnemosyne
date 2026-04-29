@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — v0.4 internal
+
+### Added
+- `sources/protocol.py` — `Observation` dataclass + `Sink` and `Source` `runtime_checkable` Protocols. Forward-compat contract: implementations tolerate unknown Observation fields.
+- `sources/sink.py` — `MnemosyneSink`: cross-source dedup (`FingerprintWindow`) → render-with-template → 7-prefix path resolution → `m.write(...)`. Per-source content templates via `templates={"name": fn}`. Transient SQLite-lock retries with exponential backoff.
+- `sources/dedup.py` — `FingerprintWindow`: in-memory rolling fingerprint dedup, daemon-lifetime, thread-safe.
+- `sources/daemon.py` — `Daemon` with one supervisor thread per source, exponential backoff (`initial * 2**failures` capped at `backoff_max`), max-failure disable, `health()` snapshot, `wait_until_healthy(name)` for tests.
+- `sources/demo_log.py` — `LogTailSource`: pure-Python reference Source that tails a text file and emits one Observation per line. Supports `seek_to_end=True` (default) or replay.
+- `m.sources` namespace (`SourcesNS`): `register` / `start` / `stop` / `health` / `list`.
+- `[sources]` config section: `dedup_window_seconds`, `raw_archive_days`, `enabled`.
+- `migrate/openchronicle.py` — `run(oc_root)` ports an OpenChronicle store: copy `memory/*.md` (skip existing, validate prefix, ignore `index.md`), copy `.relations.json` if absent, then `m.reindex(from_markdown=True)`. Idempotent on re-runs. Returns structured `MigrationReport`.
+- CLI: `mnemosyne sources list / health [--json] / start / stop`; `mnemosyne screen [--watch]` (delegates to `mnemosyne-source-mac`); `mnemosyne migrate from-openchronicle PATH [--dry-run]`.
+- `.github/workflows/mac-test.yml` — placeholder macOS lane for the v0.4 source ecosystem.
+- Docs: `docs/sources.md` (~360 lines) — Source protocol, MnemosyneSink behavior, daemon supervision, `LogTailSource` reference, custom-source tutorial, Mac source overview, sources reference table, configuration, operational notes.
+- Docs: `docs/privacy.md` (~215 lines) — data locality, network egress, screen-capture defaults (screenshot off + four-touchpoint visibility policy), macOS permissions, `m.export()` exclusions, FAQ.
+- Examples: `examples/log_tail_source_demo.py`, `examples/custom_source_template.py`.
+- Test coverage: `test_source_protocol.py`, `test_dedup_window.py`, `test_sink.py`, `test_daemon.py`, `test_demo_source.py`, `test_cli_sources.py`, `test_oc_migration.py` + small OC fixture under `tests/fixtures/oc_store_small/`.
+
+### Changed
+- `store/fts.py` `connect()` — schema setup runs only when tables are absent. Concurrent connects to the same db are serialized by a per-path Python lock so `PRAGMA journal_mode=WAL` + `executescript(SCHEMA)` no longer race under multi-source contention. SQLite WAL mode handles concurrent *usage* fine; the race was specific to setup.
+
+### Deferred (sibling repo + v1.0)
+- `mnemosyne-source-mac` (sibling PyPI package) — Swift-backed macOS screen capture, vendored from OpenChronicle's `capture/` Swift component, four-touchpoint screenshot-off policy, `raw_archive` ring buffer. Independent versioning; `pip install mnemosyne-source-mac` opt-in. **Not in this branch.**
+- `migrate from-hermes` — deferred to v1.0.
+- MCP source tools — deferred to v1.0.
+- Subprocess isolation between sources — deferred to v1.x.
+
+### Internal milestones
+- v0.4 internal tag — source ecosystem + OC migration + reference Source + mac CI lane.
+- v1.0 next: public PyPI release.
+
 ## [Unreleased] — v0.3 internal
 
 ### Added
