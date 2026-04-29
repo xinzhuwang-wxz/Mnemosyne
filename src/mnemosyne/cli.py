@@ -460,6 +460,43 @@ def expand(
     console.print(text)
 
 
+@app.command()
+@_handle_errors
+def why(query: str = typer.Argument(...)):
+    """Show evidence chain for a memory query (provenance debugging)."""
+    _get_mnemosyne()  # ensure store configured
+    from mnemosyne import provenance as _prov
+    links = _prov.why(query, top_k=3)
+    if not links:
+        console.print("[dim]No evidence found.[/dim]")
+        return
+    for link in links:
+        console.print(f"[bold]→[/bold] [cyan]{link.matched_entry.path}[/cyan] "
+                      f"#{link.matched_entry.id[:13]} "
+                      f"[dim]({link.confidence:.0%})[/dim]")
+        console.print(f"  {link.matched_entry.body[:200]}")
+        if link.evidence_chain:
+            console.print(f"  [dim]chain ({len(link.evidence_chain)}):[/dim]")
+            for hop in link.evidence_chain:
+                console.print(f"    • [{hop.timestamp}] #{hop.id[:13]}: {hop.body[:80]}")
+
+
+@app.command(name="as-of")
+@_handle_errors
+def as_of_cmd(
+    date: str = typer.Argument(..., help="ISO date or datetime"),
+    allow_degraded: bool = typer.Option(False, "--allow-degraded"),
+):
+    """Show memory state as of a given date (git-based)."""
+    _get_mnemosyne()
+    from mnemosyne import provenance as _prov
+    snap = _prov.as_of(date, allow_degraded=allow_degraded)
+    mode = "degraded (timestamp filter)" if snap.degraded else f"git@{snap.sha[:8]}"
+    console.print(f"[bold]Snapshot @ {date}[/bold] [dim]({mode})[/dim]")
+    for path in sorted(snap.files.keys()):
+        console.print(f"  • {path}")
+
+
 def main():
     app()
 
