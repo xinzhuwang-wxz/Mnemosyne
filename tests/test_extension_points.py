@@ -89,3 +89,15 @@ def test_retrieval_result_metadata_is_open_dict(tmp_path, monkeypatch):
     assert isinstance(r.metadata, dict)
     r.metadata["custom_field"] = 42
     assert r.metadata["custom_field"] == 42
+
+
+def test_strategy_registry_round_trip():
+    from mnemosyne.retrieval.registry import register_strategy, get_strategy
+
+    @register_strategy("test_dummy")
+    class DummyStrategy:
+        def search(self, query, **kwargs):
+            return []
+
+    cls = get_strategy("test_dummy")
+    assert cls is DummyStrategy
