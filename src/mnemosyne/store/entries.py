@@ -106,6 +106,9 @@ def append_entry(conn: sqlite3.Connection, *, name: str, content: str,
 def supersede_entry(conn: sqlite3.Connection, *, name: str, old_entry_id: str,
                     new_content: str, reason: str, tags: list[str] | None = None,
                     source: str = "manual", confidence: float = 1.0) -> str:
+    from .. import tiers as _tiers
+    _tiers.invalidate(old_entry_id)
+
     path = files_mod.memory_path(name)
     if not path.exists():
         raise FileNotFoundError(path.name)
