@@ -28,3 +28,31 @@ def test_why_returns_evidence_links(tmp_path, monkeypatch):
     links = provenance.why("tabs over spaces")
     assert links
     assert any("tabs" in link.matched_entry.body.lower() for link in links)
+
+
+def test_as_of_strict_mode_raises_without_git(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    from mnemosyne.config import Config, GitConfig
+    cfg = Config()
+    cfg.git = GitConfig(auto_init=False)
+    Mnemosyne(config=cfg)
+    from mnemosyne import provenance
+    from mnemosyne.errors import GitNotAvailable
+    import pytest
+    with pytest.raises(GitNotAvailable):
+        provenance.as_of("2026-01-01", allow_degraded=False)
+
+
+def test_as_of_degraded_mode_returns_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    from mnemosyne.config import Config, GitConfig
+    cfg = Config()
+    cfg.git = GitConfig(auto_init=False)
+    m = Mnemosyne(config=cfg)
+    m.write("user-old.md", "old fact", description="t")
+    from mnemosyne import provenance
+    snap = provenance.as_of("2030-01-01", allow_degraded=True)
+    assert snap.degraded
+    assert any("user-old.md" in p for p in snap.files.keys())
