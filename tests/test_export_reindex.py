@@ -18,6 +18,28 @@ def test_export_excludes_derived(tmp_path, monkeypatch):
     assert not (target / "memory" / ".tiers").exists()
 
 
+def test_reindex_rebuilds_from_markdown(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import Mnemosyne
+    from mnemosyne.store import fts
+    m = Mnemosyne()
+    m.write("user-a.md", "alpha", description="a")
+    m.write("user-b.md", "beta", description="b")
+
+    # Wipe SQLite
+    from mnemosyne.paths import index_db
+    index_db().unlink()
+
+    # Reindex
+    file_count, entry_count = m.reindex(from_markdown=True)
+    assert file_count == 2
+    assert entry_count == 2
+
+    # Verify search works
+    results = m.search("alpha")
+    assert any("alpha" in r["content"].lower() for r in results)
+
+
 def test_export_includes_relations_json(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path / "src_root"))
     from mnemosyne import Mnemosyne

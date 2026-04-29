@@ -181,6 +181,22 @@ class Mnemosyne:
             "last_rebuilt": state.last_rebuilt.isoformat() if state.last_rebuilt else None,
         }
 
+    def reindex(self, from_markdown: bool = True) -> tuple[int, int]:
+        """Drop SQLite + tier cache and rebuild from markdown."""
+        if not from_markdown:
+            raise NotImplementedError("only from_markdown=True is supported in v0.2")
+        from . import paths as _paths
+        # Drop FTS SQLite db (fts.connect() will recreate schema)
+        for db_file in _paths.root().glob("*.db*"):
+            db_file.unlink()
+        # Drop tier cache
+        tiers_dir = _paths.memory_dir() / ".tiers"
+        if tiers_dir.exists():
+            import shutil
+            shutil.rmtree(tiers_dir)
+        # Rebuild
+        return self.rebuild_index()
+
     def export(self, target_dir):
         """Copy canonical files (markdown + .index.md + .relations.json) to target_dir.
 
