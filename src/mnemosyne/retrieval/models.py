@@ -60,9 +60,7 @@ class ScoredEntry(BaseModel):
     id: str = Field(description="Unique memory identifier")
     path: str = Field(description="File path or logical path of the memory")
     content: str = Field(default="", description="Memory content / snippet")
-    timestamp: datetime | None = Field(
-        default=None, description="Creation or modification timestamp"
-    )
+    timestamp: datetime | None = Field(default=None, description="Creation or modification timestamp")
     scores: ScoreBreakdown = Field(
         default_factory=ScoreBreakdown, description="Breakdown of retrieval scores"
     )
@@ -76,9 +74,7 @@ class RetrievalResult(BaseModel):
     """Complete result from a retrieval operation."""
 
     query: str = Field(description="Original search query")
-    results: list[ScoredEntry] = Field(
-        default_factory=list, description="Ranked list of retrieved entries"
-    )
+    results: list[ScoredEntry] = Field(default_factory=list, description="Ranked list of retrieved entries")
     strategy: str = Field(description="Retrieval strategy used")
     latency_ms: float = Field(default=0.0, description="Total retrieval latency in milliseconds")
     metadata: dict[str, Any] = Field(

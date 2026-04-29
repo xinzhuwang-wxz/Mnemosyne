@@ -121,9 +121,7 @@ class Config:
 
 
 def _build_models(raw: dict) -> dict[str, ModelConfig]:
-    default_data = {
-        k: v for k, v in raw.get("default", {}).items() if k in ModelConfig.__dataclass_fields__
-    }
+    default_data = {k: v for k, v in raw.get("default", {}).items() if k in ModelConfig.__dataclass_fields__}
     default = ModelConfig(**default_data)
     models = {"default": default}
     for name, section in raw.items():
@@ -162,12 +160,8 @@ def load(path: Path | None = None) -> Config:
         compact=_build_dataclass(
             CompactConfig, raw.get("compact", {}) if isinstance(raw.get("compact"), dict) else {}
         ),
-        mcp=_build_dataclass(
-            MCPConfig, raw.get("mcp", {}) if isinstance(raw.get("mcp"), dict) else {}
-        ),
-        git=_build_dataclass(
-            GitConfig, raw.get("git", {}) if isinstance(raw.get("git"), dict) else {}
-        ),
+        mcp=_build_dataclass(MCPConfig, raw.get("mcp", {}) if isinstance(raw.get("mcp"), dict) else {}),
+        git=_build_dataclass(GitConfig, raw.get("git", {}) if isinstance(raw.get("git"), dict) else {}),
         sources=_build_dataclass(
             SourcesConfig,
             raw.get("sources", {}) if isinstance(raw.get("sources"), dict) else {},

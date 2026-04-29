@@ -30,8 +30,7 @@ def test_remap_ignores_invalid_hint():
     out = remap_prefix("text without other clues", hint_path="bogus.md")
     assert out != "bogus.md"
     assert any(
-        out.startswith(p)
-        for p in ("user-", "topic-", "project-", "tool-", "person-", "org-", "event-")
+        out.startswith(p) for p in ("user-", "topic-", "project-", "tool-", "person-", "org-", "event-")
     )
 
 

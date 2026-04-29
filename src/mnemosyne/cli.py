@@ -44,10 +44,10 @@ def _handle_errors(fn):
             raise
         except MnemosyneError as exc:
             console.print(f"[red]{type(exc).__name__}:[/red] {exc}")
-            raise typer.Exit(exc.exit_code)
-        except Exception as exc:  # noqa: BLE001
+            raise typer.Exit(exc.exit_code) from exc
+        except Exception as exc:
             console.print(f"[red]Internal error:[/red] {exc}")
-            raise typer.Exit(2)
+            raise typer.Exit(2) from exc
 
     return wrapper
 
@@ -86,7 +86,7 @@ def write(
         console.print(f"[green]✓[/green] Written: {path} (id: {entry_id})")
     except ValueError as e:
         console.print(f"[red]Error:[/red] {e}")
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 # ─── read ───────────────────────────────────────────────────────────────
@@ -157,10 +157,7 @@ def search(
     if expand_relations > 0:
         kwargs["expand_relations"] = expand_relations
 
-    if strategy == "hybrid":
-        results = m.hybrid_search(query, top_k=top_k)
-    else:
-        results = m.search(query, **kwargs)
+    results = m.hybrid_search(query, top_k=top_k) if strategy == "hybrid" else m.search(query, **kwargs)
 
     if json_output:
         console.print(json.dumps(results, ensure_ascii=False, indent=2))
@@ -189,10 +186,7 @@ def search(
     for i, r in enumerate(results):
         raw = r.get("rank", r.get("combined", 0)) or 0
         # Normalize 0-1, invert because FTS5 BM25 rank is lower (more negative) = better
-        if span > 0:
-            score = 1.0 - ((raw - min_r) / span)
-        else:
-            score = 1.0
+        score = 1.0 - (raw - min_r) / span if span > 0 else 1.0
         star = "★" if i == 0 else " "
         rank_str = f"{star} {score:.2f}"
         if max_tokens > 0:
@@ -233,9 +227,7 @@ def list_files(json_output: bool = typer.Option(False, "--json", "-j")):
     table.add_column("Updated")
     table.add_column("Description")
     for f in files:
-        table.add_row(
-            f["path"], str(f["entry_count"]), f["status"], f["updated"], f["description"][:60]
-        )
+        table.add_row(f["path"], str(f["entry_count"]), f["status"], f["updated"], f["description"][:60])
     console.print(table)
 
 
@@ -270,11 +262,7 @@ def status():
     info.add_row("Store Root", str(root()))
     info.add_row(
         "Config",
-        str(
-            root().parent / "config.toml"
-            if (root().parent / "config.toml").exists()
-            else "defaults"
-        ),
+        str(root().parent / "config.toml" if (root().parent / "config.toml").exists() else "defaults"),
     )
     info.add_row("Retrieval Strategy", cfg.retrieval.strategy)
     info.add_row("MCP Server", f"enabled={cfg.mcp.enabled}, port={cfg.mcp.port}")
@@ -706,9 +694,7 @@ def sources_list():
     if not names:
         console.print("[dim]No sources registered.[/dim]")
         console.print(
-            "\nRegister a source via the Python API:\n"
-            "  m.sources.register(MySource())\n"
-            "  m.sources.start()"
+            "\nRegister a source via the Python API:\n  m.sources.register(MySource())\n  m.sources.start()"
         )
         return
     for name in names:
@@ -787,7 +773,7 @@ def screen(
                 title="screen capture unavailable",
             )
         )
-        raise typer.Exit(1)
+        raise typer.Exit(1) from None
 
     if not watch:
         console.print("Use [bold]mnemosyne screen --watch[/bold] to start the daemon.")

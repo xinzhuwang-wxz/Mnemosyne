@@ -54,8 +54,7 @@ class HermesMigrationReport:
             f"  MEMORY.md planned: {self.memory_facts_planned}\n"
             f"  MEMORY.md written: {self.memory_facts_written}\n"
             f"  MEMORY.md skipped: {self.memory_facts_skipped_dup} (dup)\n"
-            f"  routing breakdown:\n"
-            + "\n".join(f"    {k}: {v}" for k, v in sorted(self.routed_to.items()))
+            f"  routing breakdown:\n" + "\n".join(f"    {k}: {v}" for k, v in sorted(self.routed_to.items()))
         )
 
 
@@ -72,9 +71,8 @@ def remap_prefix(text: str, *, hint_path: str | None = None) -> str:
     3. Keyword heuristics on the first 100 chars.
     4. Fallback: ``topic-misc.md``.
     """
-    if hint_path:
-        if any(hint_path.startswith(p) for p in VALID_PREFIXES) and hint_path.endswith(".md"):
-            return hint_path
+    if hint_path and (any(hint_path.startswith(p) for p in VALID_PREFIXES) and hint_path.endswith(".md")):
+        return hint_path
 
     # Date → event rollup
     m = _DATE_RE.search(text)

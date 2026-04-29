@@ -1,5 +1,6 @@
 """Eval harness fixtures."""
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -50,15 +51,13 @@ def eval_store(tmp_path_factory):
         from mnemosyne import relations as _rel
 
         for rel in json.loads(rel_path.read_text()):
-            try:
+            with contextlib.suppress(Exception):
                 _rel.add_relation(
                     rel["source_id"],
                     rel["target_id"],
                     rel_type=rel.get("rel_type", "related_to"),
                     reason=rel.get("reason", ""),
                 )
-            except Exception:
-                pass
 
     return m
 

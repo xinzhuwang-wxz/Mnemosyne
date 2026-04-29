@@ -52,7 +52,7 @@ _NOUN_PHRASE_RE = re.compile(
 # litellm availability — checked lazily to avoid import-time noise
 def _litellm_available() -> bool:
     try:
-        import litellm  # noqa: F401
+        import litellm  # type: ignore[reportMissingImports]  # noqa: F401
 
         return True
     except ImportError:
@@ -240,7 +240,7 @@ def _llm_merge(
         litellm_kwargs["api_base"] = model_cfg.base_url
 
     try:
-        import litellm
+        import litellm  # type: ignore[reportMissingImports]
 
         litellm.suppress_debug_info = True
 
@@ -357,7 +357,7 @@ def compact_file(path: str, *, config: Config | None = None) -> CompactionStats:
             if successor is None:
                 # The root itself may have been superseded; find the real successor
                 # by walking the chain further
-                for e in reversed(list(chains.values())):
+                for _ in reversed(list(chains.values())):
                     # Just merge into the first active entry in the file
                     pass
                 # Fallback: merge old chain into itself (keep last entry)
@@ -371,9 +371,7 @@ def compact_file(path: str, *, config: Config | None = None) -> CompactionStats:
                 continue
 
             # Only merge entries that precede the successor in time
-            mergeable = [
-                e for e in old_chain if e.id != successor.id and e.timestamp <= successor.timestamp
-            ]
+            mergeable = [e for e in old_chain if e.id != successor.id and e.timestamp <= successor.timestamp]
             if not mergeable:
                 continue
 
@@ -398,11 +396,7 @@ def compact_file(path: str, *, config: Config | None = None) -> CompactionStats:
             if e.id in superseded_ids and e.id not in merged_bodies:
                 # Remove entirely — it has been folded into its successor
                 continue
-            if e.id in merged_bodies:
-                # Use the merged body
-                body = merged_bodies[e.id]
-            else:
-                body = e.body
+            body = merged_bodies.get(e.id, e.body)
 
             heading = e.heading_line
             # Strip old superseded-by markers from headings in active entries
@@ -580,8 +574,7 @@ def _print_summary(results: list[CompactionStats]) -> None:
     for r in results:
         flag = " ⚠" if r.errors else ""
         print(
-            f"  {r.path}: {r.entries_before}→{r.entries_after} entries, "
-            f"{r.tokens_saved} tokens saved{flag}",
+            f"  {r.path}: {r.entries_before}→{r.entries_after} entries, {r.tokens_saved} tokens saved{flag}",
             file=sys.stderr,
         )
         for err in r.errors:

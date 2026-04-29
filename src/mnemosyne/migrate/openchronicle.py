@@ -70,7 +70,7 @@ def _list_oc_memory_files(oc_root: Path) -> list[Path]:
         return []
     out = []
     for p in sorted(mem.iterdir()):
-        if not p.is_file() or not p.suffix == ".md":
+        if not p.is_file() or p.suffix != ".md":
             continue
         if p.name == "index.md":
             continue  # Mnemosyne rebuilds .index.md itself

@@ -164,8 +164,7 @@ def embed_text_openai(
     """
     if not _OPENAI_AVAILABLE:
         raise ImportError(
-            "openai package is required for embed_text_openai(). "
-            "Install with: pip install mnemosyne[vector]"
+            "openai package is required for embed_text_openai(). Install with: pip install mnemosyne[vector]"
         )
     import openai as oai
 
@@ -197,8 +196,7 @@ class SimpleVectorIndex:
     def __init__(self, dim: int | None = None, backend: EmbeddingBackend | None = None) -> None:
         if not _NUMPY_AVAILABLE:
             raise ImportError(
-                "numpy is required for SimpleVectorIndex. "
-                "Install with: pip install mnemosyne[vector]"
+                "numpy is required for SimpleVectorIndex. Install with: pip install mnemosyne[vector]"
             )
         self._dim = dim
         self._ids: list[str] = []
@@ -275,7 +273,7 @@ class SimpleVectorIndex:
 
         # Compute TF-IDF per document
         self._embeddings = []
-        for i, text in enumerate(self._texts):
+        for _i, text in enumerate(self._texts):
             tokens = _tokenize(text)
             tf = Counter(tokens)
             vec = np.zeros(len(self._vocabulary), dtype=np.float64)
@@ -373,7 +371,7 @@ class SimpleVectorIndex:
             return []
 
         scores: list[tuple[str, float]] = []
-        for i, text in enumerate(self._texts):
+        for i, _text in enumerate(self._texts):
             d_tokens = self._doc_tokens[i]
             if not d_tokens or not q_tokens:
                 continue
@@ -418,7 +416,7 @@ def search_vector(
     """
     t0 = time.perf_counter()
     hits = index.search_text(query, top_k=top_k)
-    latency_ms = (time.perf_counter() - t0) * 1000
+    (time.perf_counter() - t0) * 1000
 
     results: list[ScoredEntry] = []
     for rank, (doc_id, sim) in enumerate(hits, start=1):

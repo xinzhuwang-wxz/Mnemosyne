@@ -114,13 +114,10 @@ def as_of(date_iso: str, *, allow_degraded: bool = False) -> MemorySnapshot:
             return _snapshot_from_git(sha, date_iso)
         if not allow_degraded:
             raise GitNotAvailable(
-                f"no commit at or before {date_iso}; pass allow_degraded=True for "
-                f"timestamp-filter fallback"
+                f"no commit at or before {date_iso}; pass allow_degraded=True for timestamp-filter fallback"
             )
     elif not allow_degraded:
-        raise GitNotAvailable(
-            "git unavailable; pass allow_degraded=True for timestamp-filter fallback"
-        )
+        raise GitNotAvailable("git unavailable; pass allow_degraded=True for timestamp-filter fallback")
     return _snapshot_from_timestamp_filter(date_iso)
 
 

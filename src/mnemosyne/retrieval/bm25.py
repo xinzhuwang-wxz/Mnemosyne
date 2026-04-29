@@ -43,8 +43,7 @@ def sanitize_fts5_query(raw: str) -> str:
     if not tokens:
         return '""'
     # Quote each token so FTS5 treats them as exact literals.
-    quoted = " ".join(f'"{t}"' for t in tokens)
-    return quoted
+    return " ".join(f'"{t}"' for t in tokens)
 
 
 # ---------------------------------------------------------------------------

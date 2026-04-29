@@ -13,6 +13,7 @@ recall@K / MRR / mean latency.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import tempfile
@@ -69,15 +70,13 @@ def _seed_store(store_dir: Path):
         from mnemosyne import relations as _rel
 
         for rel in json.loads(rel_path.read_text()):
-            try:
+            with contextlib.suppress(Exception):
                 _rel.add_relation(
                     rel["source_id"],
                     rel["target_id"],
                     rel_type=rel.get("rel_type", "related_to"),
                     reason=rel.get("reason", ""),
                 )
-            except Exception:
-                pass
     return m
 
 
@@ -116,9 +115,7 @@ def run_strategy(mnemosyne, queries: list[dict], strategy: str, top_k: int = 5) 
 
 def main():
     parser = argparse.ArgumentParser(description="Mnemosyne retrieval eval harness")
-    parser.add_argument(
-        "--strategies", default="bm25,hybrid,recent", help="Comma-separated strategy list"
-    )
+    parser.add_argument("--strategies", default="bm25,hybrid,recent", help="Comma-separated strategy list")
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument(
         "--store",
@@ -160,8 +157,7 @@ def main():
             r = run_strategy(m, queries, "auto", top_k=args.top_k)
             label = f"auto(ratio={ratio:.2f})"
             print(
-                f"{label:25} {r.recall_at_k:>10.2f} {r.mrr:>8.2f} "
-                f"{r.mean_latency_ms:>10.1f} {r.n_queries:>5}"
+                f"{label:25} {r.recall_at_k:>10.2f} {r.mrr:>8.2f} {r.mean_latency_ms:>10.1f} {r.n_queries:>5}"
             )
         else:
             r = run_strategy(m, queries, strat, top_k=args.top_k)

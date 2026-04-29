@@ -13,7 +13,7 @@ from .config import Config, write_default_if_missing
 from .config import load as load_config
 from .paths import ensure_dirs, memory_dir, root
 
-__version__ = "0.1.0"
+__version__ = "1.0.0rc1"
 
 
 class Mnemosyne:
@@ -93,7 +93,7 @@ class Mnemosyne:
                 if not description:
                     raise ValueError("description required for new files")
                 self._entries.create_file(conn, name=path, description=description, tags=tags or [])
-            entry_id = self._entries.append_entry(
+            return self._entries.append_entry(
                 conn,
                 name=path,
                 content=content,
@@ -102,7 +102,6 @@ class Mnemosyne:
                 confidence=confidence,
                 soft_limit_tokens=self.config.store.soft_limit_tokens,
             )
-            return entry_id
         finally:
             conn.close()
 
@@ -384,7 +383,7 @@ class Mnemosyne:
         Explicitly excludes SQLite, .tiers/, source raw archives, .git/.
         """
         import shutil
-        from pathlib import Path as _P
+        from pathlib import Path as _P  # noqa: N814
 
         from . import paths as _paths
 

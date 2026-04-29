@@ -84,7 +84,7 @@ def _parse_line(line: str) -> IndexEntry | None:
         path = line[bracket_end + 2 : paren_end]
         # Summary follows " — " (em-dash + space)
         remainder = line[paren_end + 1 :].strip()
-        if remainder.startswith("\u2014") or remainder.startswith("—"):
+        if remainder.startswith(("—", "—")):
             summary = remainder[1:].strip()
         elif remainder.startswith("--"):
             summary = remainder[2:].strip()
@@ -188,9 +188,7 @@ def add_to_index(
             entry.l1_summary = l1_summary
             break
     else:
-        state.entries.append(
-            IndexEntry(path=path, title=title, l1_summary=l1_summary, added_at=now)
-        )
+        state.entries.append(IndexEntry(path=path, title=title, l1_summary=l1_summary, added_at=now))
 
     write_index(state)
     return state

@@ -6,6 +6,7 @@ frequently and recently accessed entries float to the top of results.
 
 from __future__ import annotations
 
+import contextlib
 import math
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -202,10 +203,8 @@ def boost_results(
         base = getattr(r, "rank", 0.0)
         boosted_score = base * (1.0 + hotness_weight * h)
         # Mutate the rank in place so callers see the updated value
-        try:
+        with contextlib.suppress(AttributeError):
             r.rank = boosted_score
-        except AttributeError:
-            pass
         boosted.append(r)
 
     # Sort descending by boosted rank

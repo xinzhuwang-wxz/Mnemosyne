@@ -190,9 +190,7 @@ class HybridRetriever:
         elif strategy == "recent":
             results = self._search_recent(query, top_k, path_filter, since, until)
         else:
-            raise ValueError(
-                f"Unknown strategy: {strategy!r}. Expected one of: bm25, vector, hybrid, recent"
-            )
+            raise ValueError(f"Unknown strategy: {strategy!r}. Expected one of: bm25, vector, hybrid, recent")
 
         # Re-rank: assign final rank positions
         for i, entry in enumerate(results, start=1):
@@ -241,8 +239,8 @@ class HybridRetriever:
                             timestamp=row["timestamp"],
                             scores=ScoreBreakdown(combined=primary.scores.combined * penalty),
                             rank=0,
-                            source=row["source"] if "source" in row.keys() else "manual",
-                            confidence=row["confidence"] if "confidence" in row.keys() else 1.0,
+                            source=row["source"] if "source" in row.keys() else "manual",  # noqa: SIM118
+                            confidence=row["confidence"] if "confidence" in row.keys() else 1.0,  # noqa: SIM118
                         )
                         neighbor_entries.append(neighbor)
             finally:
@@ -265,9 +263,7 @@ class HybridRetriever:
         )
 
         if context is not None and hasattr(result, "metadata"):
-            result.metadata["search_context"] = {
-                k: v for k, v in vars(context).items() if v is not None
-            }
+            result.metadata["search_context"] = {k: v for k, v in vars(context).items() if v is not None}
 
         return result
 
@@ -365,9 +361,7 @@ class HybridRetriever:
         """Most-recent entries (with optional filters)."""
         conn = self._connect()
         try:
-            return self._query_recent(
-                conn, limit=top_k, path_filter=path_filter, since=since, until=until
-            )
+            return self._query_recent(conn, limit=top_k, path_filter=path_filter, since=since, until=until)
         finally:
             conn.close()
 
@@ -454,9 +448,7 @@ class HybridRetriever:
 
         for entry in merged_list:
             entry.scores.combined = (
-                entry.scores.bm25 * w_bm25
-                + entry.scores.vector * w_vector
-                + entry.scores.hotness * w_hotness
+                entry.scores.bm25 * w_bm25 + entry.scores.vector * w_vector + entry.scores.hotness * w_hotness
             )
 
         # Sort and rank

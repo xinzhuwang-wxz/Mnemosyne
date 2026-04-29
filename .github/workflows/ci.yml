@@ -40,3 +40,32 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[all]" pytest
       - run: pytest tests/ -v --tb=short
+
+  eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[all]"
+      - name: Run retrieval eval
+        run: |
+          python -m tests.retrieval_eval.bench \
+            --strategies bm25,hybrid,recent,auto \
+            --top-k 5 | tee eval_output.txt
+      - name: Upload eval output
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: eval_output.txt
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install mkdocs mkdocs-material pymdown-extensions
+      - run: mkdocs build --strict

@@ -190,9 +190,7 @@ def update_frontmatter(path: Path, updates: dict[str, Any]) -> None:
 def list_memory_files() -> list[Path]:
     if not paths.memory_dir().exists():
         return []
-    return sorted(
-        p for p in paths.memory_dir().iterdir() if p.suffix == ".md" and p.name != "index.md"
-    )
+    return sorted(p for p in paths.memory_dir().iterdir() if p.suffix == ".md" and p.name != "index.md")
 
 
 # ─── Entry rendering ────────────────────────────────────────────────────
@@ -207,11 +205,7 @@ def render_heading(
     confidence: float = 1.0,
 ) -> str:
     tag_part = "".join(f" #{t}" for t in tags) if tags else ""
-    meta = (
-        f" #source:{source} #confidence:{confidence:.2f}"
-        if source != "manual" or confidence < 1.0
-        else ""
-    )
+    meta = f" #source:{source} #confidence:{confidence:.2f}" if source != "manual" or confidence < 1.0 else ""
     return f"## [{timestamp}] {{id: {entry_id}}}{tag_part}{meta}"
 
 
@@ -247,10 +241,8 @@ def _parse_entries(body: str) -> list[ParsedEntry]:
         confidence = 1.0
         conf_match = CONFIDENCE_RE.search(tag_str)
         if conf_match:
-            try:
+            with contextlib.suppress(ValueError):
                 confidence = float(conf_match.group(1))
-            except ValueError:
-                pass
 
         entries.append(
             ParsedEntry(

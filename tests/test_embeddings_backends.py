@@ -28,7 +28,7 @@ def test_openai_backend_skipped_without_key(monkeypatch):
         backend = get_backend("openai")
         # If it returns, embed should produce DegradedError-like behavior
         if backend.name != "tfidf":
-            result = backend.embed("test")
+            backend.embed("test")
             # Acceptable: returns None
     except DegradedError:
         pass

@@ -177,9 +177,7 @@ def supersede_entry(
             text = text.replace(target.body, striked, 1)
 
         body = new_content.strip()
-        new_block = (
-            f"\n\n{new_heading}\n{body}\n<!-- supersedes: {old_entry_id}; reason: {reason} -->\n"
-        )
+        new_block = f"\n\n{new_heading}\n{body}\n<!-- supersedes: {old_entry_id}; reason: {reason} -->\n"
         if not text.endswith("\n"):
             text += "\n"
         text += new_block

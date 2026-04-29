@@ -381,7 +381,7 @@ class MemoryExtractor:
         if not api_key:
             return []  # short-circuit BEFORE importing litellm
 
-        import litellm
+        import litellm  # type: ignore[reportMissingImports]
 
         litellm.suppress_debug_info = True
 
@@ -467,9 +467,7 @@ class MemoryExtractor:
                             {
                                 "id": tc.id if hasattr(tc, "id") else "",
                                 "name": tc.function.name if hasattr(tc, "function") else "",
-                                "arguments": tc.function.arguments
-                                if hasattr(tc, "function")
-                                else "{}",
+                                "arguments": tc.function.arguments if hasattr(tc, "function") else "{}",
                             }
                         )
 

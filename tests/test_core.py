@@ -6,7 +6,7 @@ from datetime import UTC
 def test_import():
     from mnemosyne import __version__
 
-    assert __version__ == "0.1.0"
+    assert __version__ == "1.0.0rc1"
 
 
 def test_write_and_read():
@@ -85,7 +85,7 @@ def test_supersede():
     )
 
     # Supersede it
-    new_id = entries.supersede_entry(
+    entries.supersede_entry(
         conn,
         name="topic-test-supersede.md",
         old_entry_id=old_id,
@@ -96,7 +96,7 @@ def test_supersede():
     conn.close()
 
     result = m.read("topic-test-supersede.md", tail_n=5)
-    entries_list = result["entries"]
+    result["entries"]
 
     # Should have 2 entries now (old struck + new)
     assert result["entry_count"] == 2

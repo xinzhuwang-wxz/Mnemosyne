@@ -98,7 +98,7 @@ class Daemon:
 
     def stop_all(self) -> None:
         """Signal every supervisor to stop, call ``source.stop()``, join threads."""
-        for name, flag in list(self._stop_flags.items()):
+        for flag in self._stop_flags.values():
             flag.set()
         for name, src in list(self._sources.items()):
             try:
@@ -106,7 +106,7 @@ class Daemon:
             except Exception as exc:
                 logger.warning("source %r raised on stop: %s", name, exc)
             self._update_state(name, state="stopped")
-        for name, t in list(self._threads.items()):
+        for t in self._threads.values():
             t.join(timeout=2.0)
 
     def health(self) -> dict[str, dict[str, Any]]:

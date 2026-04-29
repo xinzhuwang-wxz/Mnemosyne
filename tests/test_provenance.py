@@ -63,4 +63,4 @@ def test_as_of_degraded_mode_returns_snapshot(tmp_path, monkeypatch):
 
     snap = provenance.as_of("2030-01-01", allow_degraded=True)
     assert snap.degraded
-    assert any("user-old.md" in p for p in snap.files.keys())
+    assert any("user-old.md" in p for p in snap.files)

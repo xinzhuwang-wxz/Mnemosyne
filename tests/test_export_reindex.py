@@ -63,7 +63,5 @@ def test_cli_fsck_zero_exit_on_clean_store(tmp_path, monkeypatch):
 
     env = os.environ.copy()
     env["MNEMOSYNE_ROOT"] = str(tmp_path)
-    result = subprocess.run(
-        [".venv/bin/mnemosyne", "fsck"], capture_output=True, text=True, env=env
-    )
+    result = subprocess.run([".venv/bin/mnemosyne", "fsck"], capture_output=True, text=True, env=env)
     assert result.returncode == 0

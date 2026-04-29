@@ -7,7 +7,7 @@ This is not a promise schedule. v1.0 is the public stable release;
 post-v1.0 work happens when the trigger conditions fire (real-user
 feedback, dogfood limits hit, ecosystem pressure).
 
-For shipped milestones see [CHANGELOG](../CHANGELOG.md). For the
+For shipped milestones see [CHANGELOG](https://github.com/<your-github-username>/mnemosyne/blob/main/CHANGELOG.md). For the
 specific design decisions behind each item, see the v1.0 design spec
 at `docs/superpowers/specs/2026-04-29-mnemosyne-v1.0-design.md`.
 
@@ -241,5 +241,5 @@ PRs that implement deferred items are welcome but must include:
 
 ## See also
 
-- [CHANGELOG](../CHANGELOG.md) — what's already shipped.
+- [CHANGELOG](https://github.com/<your-github-username>/mnemosyne/blob/main/CHANGELOG.md) — what's already shipped.
 - v1.0 design spec — the original rationale for each deferral.

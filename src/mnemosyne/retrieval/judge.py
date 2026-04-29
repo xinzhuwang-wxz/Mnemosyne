@@ -10,20 +10,20 @@ judge falls back to filename-keyword matching.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 
 # ---------------------------------------------------------------------------
-# Dependency checks
+# Dependency check — availability only; the actual ``import litellm``
+# is deferred to ``_select_via_llm`` so the retrieval surface stays
+# import-cost-free for callers that never use the LLM judge. The eager
+# top-level import would otherwise trigger litellm's network-bound
+# cost-map fetch on every ``Mnemosyne.search()`` call (it's exposed
+# from ``mnemosyne/retrieval/__init__.py``).
 # ---------------------------------------------------------------------------
 
-_LITELLM_AVAILABLE = False
-try:
-    import litellm  # noqa: F401
-
-    _LITELLM_AVAILABLE = True
-except ImportError:
-    pass
+_LITELLM_AVAILABLE = importlib.util.find_spec("litellm") is not None
 
 
 # ---------------------------------------------------------------------------
@@ -56,7 +56,7 @@ def _select_via_llm(query: str, manifest: list[dict[str, str]], max_files: int) 
     if not _LITELLM_AVAILABLE:
         raise ImportError("litellm is required for LLM-based file selection.")
 
-    import litellm
+    import litellm  # type: ignore[reportMissingImports]
 
     manifest_text = _build_manifest_text(manifest)
     path_list = [f.get("path", "") for f in manifest]
@@ -100,7 +100,10 @@ MOST RELEVANT FILES (max {max_files}):"""
     # Parse the response — extract paths, one per line
     selected: list[str] = []
     for line in content.strip().splitlines():
-        candidate = line.strip().strip("* -0123456789. ")
+        # Strip leading numbering / bullet chars (".strip" with multi-char
+        # arg here strips ANY of those characters, not the substring — that
+        # is the intended behavior: tolerate "1. ", "* ", "- ", "12 - ", etc.)
+        candidate = line.strip().lstrip("* -0123456789. ")  # noqa: B005
         # Match against known paths (case-insensitive for robustness)
         for p in path_list:
             if candidate.lower() == p.lower():
@@ -147,7 +150,7 @@ def _select_by_filename(query: str, manifest: list[dict[str, str]], max_files: i
 
         # Tokenise the stem (remove .md extension)
         stem = path.removesuffix(".md")
-        stem_tokens = set(t.lower() for t in re.split(r"[-_]+", stem) if t)
+        stem_tokens = {t.lower() for t in re.split(r"[-_]+", stem) if t}
         desc_tokens = set(_WORD_RE.findall(description.lower()))
         summary_tokens = set(_WORD_RE.findall(l1.lower()))
 

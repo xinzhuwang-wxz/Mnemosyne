@@ -97,9 +97,7 @@ def search(
                 expand_relations=expand_relations,
                 max_tokens=max_tokens,
             )
-            metadata["escalation_path"].append(
-                {"step": "broaden_filters", "reason": "zero results"}
-            )
+            metadata["escalation_path"].append({"step": "broaden_filters", "reason": "zero results"})
             if not results:
                 results = _run(mnemosyne, query, "recent", top_k=top_k, max_tokens=max_tokens)
                 metadata["escalation_path"].append(
@@ -209,9 +207,7 @@ def _try_judge(mnemosyne, query, candidates, *, top_k) -> list[ScoredEntry] | No
         model = cfg.model_for("default") if cfg else None
         if model is None or not getattr(model, "model", None):
             return None
-        manifest = [
-            {"id": e.id, "path": e.path, "snippet": (e.content or "")[:200]} for e in candidates
-        ]
+        manifest = [{"id": e.id, "path": e.path, "snippet": (e.content or "")[:200]} for e in candidates]
         ranked_paths = select_relevant(query, manifest, max_files=top_k, use_llm=True)
         # select_relevant returns paths; map back to ScoredEntry by path
         order = {path: i for i, path in enumerate(ranked_paths)}

@@ -109,9 +109,7 @@ class MnemosyneSink:
 
         content = self._render(obs)
         path = self._resolve_path(obs)
-        description = _PER_PREFIX_DESCRIPTIONS.get(
-            self._prefix_of(path), "Signals captured by a Source."
-        )
+        description = _PER_PREFIX_DESCRIPTIONS.get(self._prefix_of(path), "Signals captured by a Source.")
         self._write_with_retry(path, content, obs, description)
 
     def _write_with_retry(
@@ -131,11 +129,10 @@ class MnemosyneSink:
                 return
             except sqlite3.OperationalError as exc:
                 msg = str(exc).lower()
-                if "locked" in msg or "busy" in msg:
-                    if i < attempts - 1:
-                        _time.sleep(delay)
-                        delay = min(delay * 2, 1.0)
-                        continue
+                if ("locked" in msg or "busy" in msg) and i < attempts - 1:
+                    _time.sleep(delay)
+                    delay = min(delay * 2, 1.0)
+                    continue
                 logger.warning(
                     "sink.write failed for source=%s path=%s: %s",
                     obs.source,
@@ -160,9 +157,7 @@ class MnemosyneSink:
 
     def _resolve_path(self, obs: Observation) -> str:
         if obs.hint_path:
-            if any(obs.hint_path.startswith(p) for p in VALID_PREFIXES) and obs.hint_path.endswith(
-                ".md"
-            ):
+            if any(obs.hint_path.startswith(p) for p in VALID_PREFIXES) and obs.hint_path.endswith(".md"):
                 return obs.hint_path
             logger.debug(
                 "ignoring invalid hint_path %r (not 7-prefix); falling back to daily rollup",

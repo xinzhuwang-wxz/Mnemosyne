@@ -96,9 +96,7 @@ def init(cwd: Path, *, write_default_gitignore: bool = True) -> None:
         gitignore.write_text(DEFAULT_GITIGNORE)
 
 
-def commit(
-    cwd: Path, message: str, *, paths: list[str] | None = None, allow_empty: bool = False
-) -> str:
+def commit(cwd: Path, message: str, *, paths: list[str] | None = None, allow_empty: bool = False) -> str:
     """Create a commit with *message*.  Returns the commit SHA.
 
     Enforces that *message* starts with one of :data:`ALLOWED_PREFIXES`.
@@ -106,17 +104,14 @@ def commit(
     beyond what's already staged.
     """
     if not any(message.startswith(p) for p in ALLOWED_PREFIXES):
-        raise ValueError(
-            f"commit message must start with one of {ALLOWED_PREFIXES}; got: {message!r}"
-        )
+        raise ValueError(f"commit message must start with one of {ALLOWED_PREFIXES}; got: {message!r}")
     if paths:
         _run(cwd, "add", "--", *paths)
     args = ["commit", "-m", message]
     if allow_empty:
         args.insert(1, "--allow-empty")
     _run(cwd, *args)
-    sha = _run(cwd, "rev-parse", "HEAD").strip()
-    return sha
+    return _run(cwd, "rev-parse", "HEAD").strip()
 
 
 def diff(cwd: Path, *, ref: str | None = None) -> StructuredDiff:

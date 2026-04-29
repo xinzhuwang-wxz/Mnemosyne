@@ -60,7 +60,7 @@ def test_supersede_invalidates_tier_cache(tmp_path, monkeypatch):
     tiers.get_l0(old_id, "old content")
     assert (memory_dir() / ".tiers" / f"{old_id}.l0.md").exists()
     conn = fts.connect()
-    new_id = entries.supersede_entry(
+    entries.supersede_entry(
         conn,
         name="topic-x.md",
         old_entry_id=old_id,

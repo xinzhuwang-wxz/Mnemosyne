@@ -3,7 +3,8 @@
 Three behavioral subclasses inherit from :class:`MnemosyneError`:
 
 * :class:`RecoverableError` — operation failed, state intact (e.g. file lock contention)
-* :class:`DegradedError`    — operation succeeded with reduced functionality (e.g. LLM unavailable, deterministic fallback used)
+* :class:`DegradedError`    — operation succeeded with reduced functionality
+  (e.g. LLM unavailable, deterministic fallback used)
 * :class:`FatalError`       — data integrity suspect, halt (e.g. SQLite corruption)
 
 CLI maps these to exit codes 1/1/2 respectively (0 = success).

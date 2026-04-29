@@ -90,8 +90,7 @@ def _create_mcp(name: str = "Mnemosyne") -> Any:
 
         def run(self, transport: str = "stdio", host: str = "", port: int = 0):
             print(
-                f"MCP package not available ({_mcp_import_error}).\n"
-                f"Install with: pip install mnemosyne[mcp]",
+                f"MCP package not available ({_mcp_import_error}).\nInstall with: pip install mnemosyne[mcp]",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -103,10 +102,7 @@ def _get_mnemosyne(config: Config | None = None):
     """Get a configured Mnemosyne instance."""
     from mnemosyne import Mnemosyne
 
-    if config is not None:
-        cfg = config
-    else:
-        cfg = load_config()
+    cfg = config if config is not None else load_config()
 
     store_root = str(paths.root())
     if cfg.store.memory_dir:
@@ -408,8 +404,7 @@ def _build_why(mcp, config: Config):
                 "matched_path": link.matched_entry.path,
                 "matched_body": link.matched_entry.body[:300],
                 "evidence_chain": [
-                    {"id": e.id, "timestamp": e.timestamp, "body": e.body[:200]}
-                    for e in link.evidence_chain
+                    {"id": e.id, "timestamp": e.timestamp, "body": e.body[:200]} for e in link.evidence_chain
                 ],
                 "original_source_id": link.original_source_entry.id,
                 "confidence": link.confidence,
