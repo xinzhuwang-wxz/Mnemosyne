@@ -80,16 +80,51 @@ class FileRow:
     needs_compact: int
 
 
+import threading as _threading
+
+_CONNECT_LOCKS: dict[str, _threading.Lock] = {}
+_CONNECT_LOCKS_GUARD = _threading.Lock()
+
+
+def _connect_lock(db_path: Path) -> _threading.Lock:
+    key = str(db_path.resolve())
+    with _CONNECT_LOCKS_GUARD:
+        lock = _CONNECT_LOCKS.get(key)
+        if lock is None:
+            lock = _threading.Lock()
+            _CONNECT_LOCKS[key] = lock
+        return lock
+
+
+def _schema_present(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='entries' LIMIT 1"
+    ).fetchone()
+    return row is not None
+
+
 def connect(db_path: Path | None = None) -> sqlite3.Connection:
+    """Open (and lazily initialize) the FTS5 index database.
+
+    Heavy setup (``PRAGMA journal_mode=WAL`` + ``executescript(SCHEMA)``)
+    runs only when the schema isn't already present. Concurrent connects
+    to the same db are serialized by a per-path Python-level lock so the
+    setup pragmas don't race — SQLite handles concurrent *usage* via WAL
+    mode, but concurrent *PRAGMA-level* writes during connect can fail
+    with ``database is locked`` even with a generous ``busy_timeout``.
+    """
     db_path = db_path or paths.index_db()
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), isolation_level=None, timeout=10.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA wal_autocheckpoint=1000")
-    conn.executescript(SCHEMA)
-    return conn
+    with _connect_lock(db_path):
+        conn = sqlite3.connect(str(db_path), isolation_level=None, timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout=10000")
+        if not _schema_present(conn):
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("PRAGMA wal_autocheckpoint=1000")
+            conn.executescript(SCHEMA)
+        return conn
 
 
 # ─── files table ────────────────────────────────────────────────────────

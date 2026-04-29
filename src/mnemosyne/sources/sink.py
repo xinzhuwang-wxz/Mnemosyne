@@ -18,6 +18,8 @@ routing) goes in the Source itself or in a wrapper sink.
 from __future__ import annotations
 
 import logging
+import sqlite3
+import time as _time
 from typing import Any, Callable
 
 from ..store.files import VALID_PREFIXES
@@ -109,19 +111,40 @@ class MnemosyneSink:
         description = _PER_PREFIX_DESCRIPTIONS.get(
             self._prefix_of(path), "Signals captured by a Source."
         )
-        try:
-            self._m.write(
-                path,
-                content,
-                tags=obs.hint_tags or None,
-                source=obs.source,
-                confidence=obs.confidence,
-                description=description,
-            )
-        except Exception as exc:
-            logger.warning(
-                "sink.write failed for source=%s path=%s: %s", obs.source, path, exc
-            )
+        self._write_with_retry(path, content, obs, description)
+
+    def _write_with_retry(self, path: str, content: str, obs: Observation,
+                          description: str, *, attempts: int = 5) -> None:
+        delay = 0.05
+        for i in range(attempts):
+            try:
+                self._m.write(
+                    path,
+                    content,
+                    tags=obs.hint_tags or None,
+                    source=obs.source,
+                    confidence=obs.confidence,
+                    description=description,
+                )
+                return
+            except sqlite3.OperationalError as exc:
+                msg = str(exc).lower()
+                if "locked" in msg or "busy" in msg:
+                    if i < attempts - 1:
+                        _time.sleep(delay)
+                        delay = min(delay * 2, 1.0)
+                        continue
+                logger.warning(
+                    "sink.write failed for source=%s path=%s: %s",
+                    obs.source, path, exc,
+                )
+                return
+            except Exception as exc:
+                logger.warning(
+                    "sink.write failed for source=%s path=%s: %s",
+                    obs.source, path, exc,
+                )
+                return
 
     # ── Internal helpers ──────────────────────────────────────────
 
