@@ -120,17 +120,19 @@ mnemosyne-mcp --transport streamable-http
 
 ## Retrieval
 
+- **`auto`** — agentic router: 3-signal escalation (zero/few/flat), default since v0.3
 - **`bm25`** — FTS5 keyword search (fastest)
-- **`hybrid`** — BM25 + vector + hotness (default for now; `auto` router lands in v0.3)
+- **`hybrid`** — BM25 + vector + hotness
 - **`recent`** — chronological feed
 - Pluggable embeddings: TF-IDF default; `[vector-st]` for sentence-transformers; `[vector-openai]` for OpenAI
 
 Eval baseline (30 queries / 127 seed entries):
 ```
-strategy   recall@5   MRR    mean_ms
-bm25       0.60       0.32   0.5
-hybrid     0.60       0.32   0.5
-recent     0.27       0.00   0.6
+strategy              recall@5   MRR    mean_ms
+bm25                  0.60       0.32   0.5
+hybrid                0.60       0.32   0.5
+recent                0.27       0.00   0.6
+auto (ratio=0.83)     0.60       0.32   2.0
 ```
 Run yourself: `mnemosyne eval`
 
