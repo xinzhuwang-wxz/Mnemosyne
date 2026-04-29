@@ -361,6 +361,38 @@ def _build_write_memory(mcp, config: Config):
     return write_memory
 
 
+def _build_why(mcp, config: Config):
+    @mcp.tool()
+    def why(
+        query: str,
+        top_k: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Return evidence chain for a query — provenance-aware retrieval.
+
+        For each top match, returns matched entry, supersede chain, and the
+        original-source entry.  Use this to debug *why* an agent has a
+        particular fact, or to trace hallucinations back to their source.
+        """
+        from . import provenance as _prov
+        links = _prov.why(query, top_k=top_k)
+        return [
+            {
+                "matched_entry_id": link.matched_entry.id,
+                "matched_path": link.matched_entry.path,
+                "matched_body": link.matched_entry.body[:300],
+                "evidence_chain": [
+                    {"id": e.id, "timestamp": e.timestamp, "body": e.body[:200]}
+                    for e in link.evidence_chain
+                ],
+                "original_source_id": link.original_source_entry.id,
+                "confidence": link.confidence,
+            }
+            for link in links
+        ]
+
+    return why
+
+
 def _build_supersede_memory(mcp, config: Config):
     @mcp.tool()
     def supersede_memory(
@@ -459,6 +491,7 @@ def create_server(config: Config | None = None) -> Any:
     _build_get_context(mcp, config)
     _build_write_memory(mcp, config)
     _build_supersede_memory(mcp, config)
+    _build_why(mcp, config)
 
     return mcp
 
