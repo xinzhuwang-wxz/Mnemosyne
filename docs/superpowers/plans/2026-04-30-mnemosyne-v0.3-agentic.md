@@ -691,34 +691,40 @@ def test_neighbors_dont_outrank_primary_hits(tmp_path, monkeypatch):
 
 In `src/mnemosyne/retrieval/hybrid.py` `HybridRetriever.search`:
 
-After the existing top-K retrieval and ranking, before returning, add:
+After the existing top-K retrieval and ranking, before returning, add (note: `HybridRetriever.search` does NOT have a `conn` in scope — must open one):
 ```python
 if expand_relations > 0:
     from .. import relations as _rel
     decay = self._weights.get("relation_decay", 0.7)
     primary_ids = {e.id for e in results}
     neighbor_entries: list[ScoredEntry] = []
-    for primary in list(results):  # snapshot before mutation
-        neighbors = _rel.expand(primary.id, depth=expand_relations)
-        for nid in neighbors:
-            if nid in primary_ids:
-                continue
-            primary_ids.add(nid)
-            # Look up neighbor in FTS to get content/path
-            row = conn.execute(
-                "SELECT id, path, content, timestamp, source, confidence FROM entries WHERE id = ?",
-                (nid,),
-            ).fetchone()
-            if not row:
-                continue
-            penalty = decay ** expand_relations
-            neighbor = ScoredEntry(
-                id=row["id"], path=row["path"], content=row["content"] or "",
-                timestamp=row["timestamp"],
-                scores=ScoreBreakdown(combined=primary.scores.combined * penalty),
-                rank=0,  # filled below
-            )
-            neighbor_entries.append(neighbor)
+    conn = self._connect()  # NEW: open our own connection for neighbor lookup
+    try:
+        for primary in list(results):  # snapshot before mutation
+            neighbors = _rel.expand(primary.id, depth=expand_relations)
+            for nid in neighbors:
+                if nid in primary_ids:
+                    continue
+                primary_ids.add(nid)
+                # Look up neighbor in FTS to get content/path
+                row = conn.execute(
+                    "SELECT id, path, content, timestamp, source, confidence FROM entries WHERE id = ?",
+                    (nid,),
+                ).fetchone()
+                if not row:
+                    continue
+                penalty = decay ** expand_relations
+                neighbor = ScoredEntry(
+                    id=row["id"], path=row["path"], content=row["content"] or "",
+                    timestamp=row["timestamp"],
+                    scores=ScoreBreakdown(combined=primary.scores.combined * penalty),
+                    rank=0,  # filled below
+                    source=row["source"] if "source" in row.keys() else "manual",
+                    confidence=row["confidence"] if "confidence" in row.keys() else 1.0,
+                )
+                neighbor_entries.append(neighbor)
+    finally:
+        conn.close()
     # Append neighbors AFTER primary hits (don't compete)
     for n in neighbor_entries:
         results.append(n)
@@ -846,10 +852,14 @@ def test_tier_used_field_present(tmp_path, monkeypatch):
 
 - [ ] **Step 2: Implement**
 
-In `src/mnemosyne/retrieval/models.py`, add to `ScoredEntry`:
+In `src/mnemosyne/retrieval/models.py`, add **THREE** new fields to `ScoredEntry` (all needed for v0.3 — `source`/`confidence` for predicates and FTS round-trip, `tier_used` for budget-fill):
 ```python
-    tier_used: str = "L2"  # "L0" | "L1" | "L2"
+    tier_used: str = "L2"     # "L0" | "L1" | "L2"
+    source: str = "manual"    # FTS column; needed by SourceIs predicate + agentic._run
+    confidence: float = 1.0   # FTS column; needed by MinConfidence predicate
 ```
+
+These fields exist on the `entries` FTS5 table but were not previously surfaced through `ScoredEntry`. **Adding all three here is a hard prerequisite for Tasks 5 (predicates) and 13 (agentic router) — do not split.**
 
 In `src/mnemosyne/retrieval/hybrid.py` `HybridRetriever.search`, after ranking and before return, when `max_tokens` is given:
 ```python
@@ -1063,6 +1073,47 @@ def test_auto_recent_with_temporal_hint(tmp_path, monkeypatch):
     result = agentic.search(m, "what happened recently")
     # The router should have either run recent or escalated to it
     assert "recent" in (result.metadata.get("final_strategy") or "")
+
+
+def test_evaluate_returns_zero_for_empty_results():
+    """_evaluate isolated unit test: zero results."""
+    from mnemosyne.retrieval.agentic import _evaluate
+    assert _evaluate([], 0.83) == "zero"
+
+
+def test_evaluate_returns_few_for_small_count():
+    """_evaluate isolated unit test: 1-2 results = few."""
+    from mnemosyne.retrieval.agentic import _evaluate
+    from mnemosyne.retrieval.models import ScoredEntry, ScoreBreakdown
+    one = ScoredEntry(id="a", path="x.md", content="", scores=ScoreBreakdown(combined=1.0))
+    assert _evaluate([one], 0.83) == "few"
+    assert _evaluate([one, one], 0.83) == "few"
+
+
+def test_evaluate_returns_flat_for_clustered_top_scores():
+    """_evaluate isolated unit test: top-2 score >= ratio * top-1."""
+    from mnemosyne.retrieval.agentic import _evaluate
+    from mnemosyne.retrieval.models import ScoredEntry, ScoreBreakdown
+    es = [
+        ScoredEntry(id="a", path="x.md", content="", scores=ScoreBreakdown(combined=1.0)),
+        ScoredEntry(id="b", path="y.md", content="", scores=ScoreBreakdown(combined=0.95)),
+        ScoredEntry(id="c", path="z.md", content="", scores=ScoreBreakdown(combined=0.9)),
+    ]
+    # 0.95 / 1.0 = 0.95 >= 0.83 → flat
+    assert _evaluate(es, 0.83) == "flat"
+
+
+def test_evaluate_returns_healthy_for_clear_winner():
+    """_evaluate isolated unit test: top-1 dominates."""
+    from mnemosyne.retrieval.agentic import _evaluate
+    from mnemosyne.retrieval.models import ScoredEntry, ScoreBreakdown
+    es = [
+        ScoredEntry(id="a", path="x.md", content="", scores=ScoreBreakdown(combined=1.0)),
+        ScoredEntry(id="b", path="y.md", content="", scores=ScoreBreakdown(combined=0.5)),
+        ScoredEntry(id="c", path="z.md", content="", scores=ScoreBreakdown(combined=0.3)),
+    ]
+    # 0.5 / 1.0 = 0.5 < 0.83 → healthy
+    assert _evaluate(es, 0.83) == "healthy"
 ```
 
 - [ ] **Step 2: Implement `agentic.py`**
@@ -1201,6 +1252,8 @@ def search(mnemosyne, query, *, top_k: int = 10, ratio_threshold: float = 0.83,
 def _run(mnemosyne, query, strategy, *, top_k, predicates=None,
          expand_relations=0, max_tokens=None) -> list[ScoredEntry]:
     """Run a single strategy via the underlying SDK and return ScoredEntry list."""
+    # Recursion guard: agentic router must never call back into "auto"
+    assert strategy != "auto", "agentic._run received strategy='auto' — recursion guard"
     raw = mnemosyne.search(
         query, strategy=strategy, top_k=top_k,
         predicates=predicates, expand_relations=expand_relations,
@@ -1237,19 +1290,27 @@ def _evaluate(results: list[ScoredEntry], ratio_threshold: float) -> str:
 
 
 def _try_judge(mnemosyne, query, candidates, *, top_k) -> list[ScoredEntry] | None:
-    """Run LLM judge over candidates if configured; otherwise return None."""
+    """Run LLM judge over candidates if configured; otherwise return None.
+
+    NOTE: Read `src/mnemosyne/retrieval/judge.py` first — the actual signature
+    is ``select_relevant(query, manifest, max_files=N, *, use_llm=None)`` where
+    `manifest` items have specific shape requirements. Adapt to the real API,
+    not what's sketched below.
+    """
     try:
         from .judge import select_relevant
         cfg = getattr(mnemosyne, "config", None)
         model = cfg.model_for("default") if cfg else None
         if model is None or not getattr(model, "model", None):
             return None
-        # Convert to a manifest the judge can consume
+        # Convert to manifest format judge expects (check judge.py for exact shape)
         manifest = [
             {"id": e.id, "path": e.path, "snippet": (e.content or "")[:200]}
             for e in candidates
         ]
-        ranked_ids = select_relevant(query, manifest, top_k=top_k, model_cfg=model)
+        # Real signature: select_relevant(query, manifest, max_files=top_k, use_llm=True)
+        # Verify against current judge.py and adapt; this is a sketch.
+        ranked_ids = select_relevant(query, manifest, max_files=top_k, use_llm=True)
         # Re-order candidates by judge ranking
         order = {mid: i for i, mid in enumerate(ranked_ids)}
         return sorted(candidates, key=lambda e: order.get(e.id, 999))
