@@ -125,16 +125,28 @@ def read(
 def search(
     query: str = typer.Argument(..., help="Search query"),
     top_k: int = typer.Option(10, "--top", "-k"),
-    strategy: str = typer.Option("bm25", "--strategy", "-s", help="bm25 | hybrid | recent"),
+    strategy: str = typer.Option("bm25", "--strategy", "-s", help="bm25 | hybrid | recent | auto"),
     json_output: bool = typer.Option(False, "--json", "-j"),
+    source_filter: str = typer.Option("", "--source-filter"),
+    max_tokens: int = typer.Option(0, "--max-tokens"),
+    expand_relations: int = typer.Option(0, "--expand-relations"),
 ):
     """Search memories."""
     m = _get_mnemosyne()
 
+    kwargs = {"top_k": top_k, "strategy": strategy}
+    if source_filter:
+        from mnemosyne.retrieval.predicates import SourceIs
+        kwargs["predicates"] = [SourceIs(source_filter)]
+    if max_tokens > 0:
+        kwargs["max_tokens"] = max_tokens
+    if expand_relations > 0:
+        kwargs["expand_relations"] = expand_relations
+
     if strategy == "hybrid":
         results = m.hybrid_search(query, top_k=top_k)
     else:
-        results = m.search(query, top_k=top_k, strategy=strategy)
+        results = m.search(query, **kwargs)
 
     if json_output:
         console.print(json.dumps(results, ensure_ascii=False, indent=2))
@@ -149,6 +161,8 @@ def search(
     table.add_column("ID")
     table.add_column("Path")
     table.add_column("Content")
+    if max_tokens > 0:
+        table.add_column("Tier")
 
     # Normalize ranks for display (FTS5 BM25 is negative-better, so invert)
     ranks = [r.get("rank", r.get("combined", 0)) or 0 for r in results]
@@ -167,7 +181,12 @@ def search(
             score = 1.0
         star = "★" if i == 0 else " "
         rank_str = f"{star} {score:.2f}"
-        table.add_row(rank_str, r["id"][:13], r["path"], (r.get("content", "") or "")[:120])
+        if max_tokens > 0:
+            table.add_row(rank_str, r["id"][:13], r["path"],
+                          (r.get("content", "") or "")[:120],
+                          r.get("tier_used", "L2"))
+        else:
+            table.add_row(rank_str, r["id"][:13], r["path"], (r.get("content", "") or "")[:120])
     console.print(table)
 
 
