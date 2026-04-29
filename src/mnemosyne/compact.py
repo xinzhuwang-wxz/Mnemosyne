@@ -51,14 +51,13 @@ _NOUN_PHRASE_RE = re.compile(
     r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\b"  # proper-noun sequences
 )
 
-# litellm availability
-_LITELLM_AVAILABLE: bool = False
-try:
-    import litellm  # noqa: F401
-
-    _LITELLM_AVAILABLE = True
-except ImportError:
-    pass
+# litellm availability — checked lazily to avoid import-time noise
+def _litellm_available() -> bool:
+    try:
+        import litellm  # noqa: F401
+        return True
+    except ImportError:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -219,13 +218,14 @@ def _llm_merge(
 
     Returns the merged body, or ``new_entry.body`` unchanged on failure.
     """
-    if not _LITELLM_AVAILABLE:
-        return _heuristic_merge(old_entries, new_entry)
-
     model_cfg = config.model_for("compact")
     model_name = model_cfg.model or config.models.get("default", None)
     if model_name is None or (hasattr(model_name, "model") and not model_name.model):
         # Fall back to heuristic if no model configured
+        return _heuristic_merge(old_entries, new_entry)
+
+    api_key = config.resolve_api_key(model_cfg)
+    if not api_key or not _litellm_available():
         return _heuristic_merge(old_entries, new_entry)
 
     old_text = "\n\n---\n\n".join(
@@ -236,15 +236,13 @@ def _llm_merge(
         new_entry=f"[{new_entry.timestamp}] {new_entry.body}",
     )
 
-    litellm_kwargs: dict[str, Any] = {}
+    litellm_kwargs: dict[str, Any] = {"api_key": api_key}
     if model_cfg.base_url:
         litellm_kwargs["api_base"] = model_cfg.base_url
-    api_key = config.resolve_api_key(model_cfg)
-    if api_key:
-        litellm_kwargs["api_key"] = api_key
 
     try:
         import litellm
+        litellm.suppress_debug_info = True
 
         response = litellm.completion(
             model=model_cfg.model,

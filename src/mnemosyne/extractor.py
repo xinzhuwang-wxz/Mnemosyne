@@ -370,9 +370,12 @@ class MemoryExtractor:
 
     def _call_llm(self, model_cfg: ModelConfig, user_prompt: str) -> list[dict[str, Any]]:
         """Call the LLM via litellm with tool-calling. Returns raw tool call dicts."""
-        import litellm
-
         api_key = self._config.resolve_api_key(model_cfg)
+        if not api_key:
+            return []  # short-circuit BEFORE importing litellm
+
+        import litellm
+        litellm.suppress_debug_info = True
 
         kwargs: dict[str, Any] = {
             "model": model_cfg.model,
