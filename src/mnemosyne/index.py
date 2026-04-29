@@ -213,6 +213,41 @@ def iter_entries() -> Iterator[IndexEntry]:
     yield from read_index().entries
 
 
+def on_file_created(path: str, l0_summary: str = "", title: str | None = None) -> None:
+    """Called when a new memory file is created.  Appends an index line."""
+    state = read_index()
+    if any(e.path == path for e in state.entries):
+        return  # already there
+    if title is None:
+        from pathlib import Path
+        title = Path(path).stem.replace("-", " ").replace("_", " ").title()
+    state.entries.append(IndexEntry(title=title, path=path, l1_summary=l0_summary))
+    _enforce_caps(state)
+    write_index(state)
+
+
+def on_file_updated(path: str, l1_summary: str | None = None) -> None:
+    """Called when a memory file is significantly updated.  Refreshes the line."""
+    state = read_index()
+    for e in state.entries:
+        if e.path == path:
+            if l1_summary:
+                e.l1_summary = l1_summary
+            break
+    _enforce_caps(state)
+    write_index(state)
+
+
+def _enforce_caps(state: IndexState) -> None:
+    """LRU prune by hotness if state exceeds caps.
+
+    v0.2: simple FIFO from the front — refine to hotness-driven in v0.3.
+    """
+    while len(state.entries) > MAX_LINES:
+        state.entries.pop(0)
+        state.needs_compact = True
+
+
 def compact_index() -> IndexState:
     """Compact the index by removing the oldest entries until limits are met.
 

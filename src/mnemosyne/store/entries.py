@@ -47,6 +47,8 @@ def create_file(conn: sqlite3.Connection, *, name: str, description: str,
             tags=" ".join(tags), status="active", entry_count=0,
             created=fm["created"], updated=fm["updated"], needs_compact=0,
         ))
+    from .. import index as _index
+    _index.on_file_created(path.name, l0_summary=description)
     return path
 
 
@@ -94,6 +96,10 @@ def append_entry(conn: sqlite3.Connection, *, name: str, content: str,
             updated=str(post.metadata.get("updated", "")),
             needs_compact=1 if post.metadata.get("needs_compact") else 0,
         ))
+        entry_count_val = int(post.metadata.get("entry_count", 0))
+    if entry_count_val % 5 == 0:
+        from .. import index as _index
+        _index.on_file_updated(path.name)
     return entry_id
 
 
