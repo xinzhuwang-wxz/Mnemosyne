@@ -125,6 +125,7 @@ class HybridRetriever:
         path_filter: Optional[str] = None,
         since: Optional[str] = None,
         until: Optional[str] = None,
+        context=None,
     ) -> RetrievalResult:
         """Execute a retrieval operation using the specified strategy.
 
@@ -184,12 +185,19 @@ class HybridRetriever:
 
         latency_ms = (time.perf_counter() - t0) * 1000
 
-        return RetrievalResult(
+        result = RetrievalResult(
             query=query,
             results=results[:top_k],
             strategy=strategy,
             latency_ms=latency_ms,
         )
+
+        if context is not None and hasattr(result, 'metadata'):
+            result.metadata["search_context"] = {
+                k: v for k, v in vars(context).items() if v is not None
+            }
+
+        return result
 
     # ------------------------------------------------------------------
     # Individual strategies

@@ -2,10 +2,47 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field
+
+
+@dataclass
+class SearchContext:
+    """Optional retrieval context (forward-compat scaffolding).
+
+    v0.3 implements only ``time_anchor`` (plumbs to as_of) and
+    ``current_task`` (logged for future heuristics).  Other fields are
+    placeholders that the API accepts but doesn't act on yet.
+
+    See spec §7.3 extension point #2.
+    """
+
+    conversation_history: list[dict] | None = None
+    current_task: str | None = None
+    agent_id: str | None = None
+    time_anchor: str | None = None
+    visibility: list[str] | None = None
+
+
+@dataclass
+class StructuredQuery:
+    """Structured query placeholder (forward-compat scaffolding).
+
+    v0.3 implements only ``text``; the remaining fields are accepted
+    without error but ignored.  See spec §7.3 extension point #1.
+
+    Forward-compat contract: implementations MUST pass through
+    unrecognized fields without raising.
+    """
+
+    text: str | None = None
+    must_have: list[str] = field(default_factory=list)
+    must_not: list[str] = field(default_factory=list)
+    after: str | None = None
+    min_confidence: float | None = None
 
 
 class ScoreBreakdown(BaseModel):
@@ -30,6 +67,8 @@ class ScoredEntry(BaseModel):
         default_factory=ScoreBreakdown, description="Breakdown of retrieval scores"
     )
     rank: int = Field(default=0, description="Final ranking position (1-indexed)")
+    source: str = Field(default="manual", description="Origin of the memory entry")
+    confidence: float = Field(default=1.0, description="Confidence score for the entry")
 
 
 class RetrievalResult(BaseModel):
@@ -42,4 +81,7 @@ class RetrievalResult(BaseModel):
     strategy: str = Field(description="Retrieval strategy used")
     latency_ms: float = Field(
         default=0.0, description="Total retrieval latency in milliseconds"
+    )
+    metadata: dict[str, Any] = Field(
+        default_factory=dict, description="Open metadata dict for extension points"
     )

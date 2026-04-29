@@ -116,8 +116,23 @@ class Mnemosyne:
 
     # ── Search ─────────────────────────────────────────────────────────
 
-    def search(self, query: str, top_k: int | None = None, strategy: str | None = None):
-        """Search memories."""
+    def search(self, query, top_k: int | None = None, strategy: str | None = None,
+               context=None, predicates: list | None = None):
+        """Search memories.
+
+        Parameters
+        ----------
+        query:
+            Natural-language string or :class:`~mnemosyne.retrieval.models.StructuredQuery`.
+        context:
+            Optional :class:`~mnemosyne.retrieval.models.SearchContext` (forward-compat).
+        predicates:
+            Optional list of :class:`~mnemosyne.retrieval.predicates.Predicate` instances.
+        """
+        # StructuredQuery duck-type: extract text
+        if hasattr(query, 'text'):
+            query = query.text or ""
+
         top_k = top_k or self.config.retrieval.default_top_k
         strategy = strategy or self.config.retrieval.strategy
 
@@ -130,11 +145,18 @@ class Mnemosyne:
             # Track accesses for hotness
             for h in hits:
                 self._fts.track_access(conn, h.id)
-            return [{"id": h.id, "path": h.path, "content": h.content[:200],
-                     "rank": h.rank, "source": h.source, "confidence": h.confidence}
-                    for h in hits]
+            results = [{"id": h.id, "path": h.path, "content": h.content[:200],
+                        "rank": h.rank, "source": h.source, "confidence": h.confidence}
+                       for h in hits]
         finally:
             conn.close()
+
+        # Apply predicates (Task 5)
+        if predicates:
+            for pred in predicates:
+                results = [r for r in results if pred(r)]
+
+        return results
 
     def hybrid_search(self, query: str, top_k: int | None = None):
         """Full hybrid search (BM25 + vector + hotness)."""
