@@ -375,6 +375,30 @@ def get_related(
         conn.close()
 
 
+def expand(memory_id: str, *, depth: int = 1, rel_type: Optional[str] = None) -> list[str]:
+    """Return memory ids reachable from *memory_id* within *depth* hops.
+
+    BFS over the relation graph with cycle detection.  Excludes the
+    starting *memory_id* itself.
+    """
+    if depth < 1:
+        return []
+    seen: set[str] = {memory_id}
+    frontier: set[str] = {memory_id}
+    for _ in range(depth):
+        next_frontier: set[str] = set()
+        for node in frontier:
+            for neighbor in get_related(node, rel_type=rel_type):
+                if neighbor not in seen:
+                    seen.add(neighbor)
+                    next_frontier.add(neighbor)
+        frontier = next_frontier
+        if not frontier:
+            break
+    seen.discard(memory_id)
+    return sorted(seen)
+
+
 def find_by_resource(resource_uri: str) -> list[Relation]:
     """Find all relations associated with a given resource URI.
 
