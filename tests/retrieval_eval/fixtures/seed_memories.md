@@ -100,7 +100,7 @@ The user wants to reduce reliance on heavyweight frameworks and build more from 
 
 === FILE: project-mnemosyne.md ===
 ---
-description: Project: Mnemosyne memory system
+description: "Project: Mnemosyne memory system"
 tags: ["project", "active"]
 status: active
 created: 2026-04-01
@@ -129,7 +129,7 @@ The v0.2 milestone targets 35 tasks across 12 phases including eval harness and 
 
 === FILE: project-dataops.md ===
 ---
-description: Project: DataOps pipeline tooling
+description: "Project: DataOps pipeline tooling"
 tags: ["project", "active"]
 status: active
 created: 2026-04-01
@@ -158,7 +158,7 @@ All pipeline jobs log to structured JSON and emit metrics to Prometheus.
 
 === FILE: project-rustcli.md ===
 ---
-description: Project: Rust CLI toolkit side project
+description: "Project: Rust CLI toolkit side project"
 tags: ["project", "hobby"]
 status: active
 created: 2026-04-01
