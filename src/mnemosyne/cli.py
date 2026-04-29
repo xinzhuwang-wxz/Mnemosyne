@@ -405,6 +405,17 @@ def export(target_dir: str = typer.Argument(...)):
     console.print(f"[green]✓[/green] exported to {target_dir}")
 
 
+# ─── warm-tiers ─────────────────────────────────────────────────────────
+
+@app.command(name="warm-tiers")
+@_handle_errors
+def warm_tiers():
+    """Pre-generate L0/L1 tier files for every entry."""
+    from mnemosyne import tiers
+    l0, l1 = tiers.warm_all()
+    console.print(f"[green]✓[/green] generated {l0} L0 + {l1} L1 tier files")
+
+
 # ─── reindex ────────────────────────────────────────────────────────────
 
 @app.command()
