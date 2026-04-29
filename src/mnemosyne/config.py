@@ -41,6 +41,8 @@ class RetrievalConfig:
     hotness_weight: float = 0.3
     hotness_half_life_days: float = 7.0
     filter_superseded_default: bool = True
+    embedding_backend: str = "tfidf"
+    embedding_model: str = "all-MiniLM-L6-v2"
 
 
 @dataclass

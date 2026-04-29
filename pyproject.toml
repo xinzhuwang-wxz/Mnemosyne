@@ -27,10 +27,12 @@ dependencies = [
 
 [project.optional-dependencies]
 mcp = ["mcp>=1.0"]
-vector = ["numpy>=1.24", "openai>=1.0"]  # for embedding + cosine similarity
+vector = ["numpy>=1.24"]  # for embedding + cosine similarity
+vector-st = ["numpy>=1.24", "sentence-transformers>=2.2"]
+vector-openai = ["numpy>=1.24", "openai>=1.0"]
 extractor = ["litellm>=1.0"]  # for LLM-based memory extraction
 compact = ["litellm>=1.0"]  # for LLM-powered memory compaction
-all = ["mnemosyne[mcp,vector,extractor,compact]"]
+all = ["mnemosyne[mcp,vector-st,extractor,compact]"]
 
 [project.scripts]
 mnemosyne = "mnemosyne.cli:app"
