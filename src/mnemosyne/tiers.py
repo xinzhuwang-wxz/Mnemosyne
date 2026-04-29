@@ -13,11 +13,15 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from pathlib import Path
 
 from . import paths
 
 logger = logging.getLogger("mnemosyne.tiers")
+
+_TOKEN_CACHE: dict[str, dict[str, int]] = {}
+_TOKEN_CACHE_LOCK = threading.Lock()
 
 L0_TARGET_TOKENS = 20
 L1_TARGET_TOKENS = 200
@@ -58,10 +62,33 @@ def get_l1(entry_id: str, body: str) -> str:
     return overview
 
 
+def count_tokens(entry_id: str, tier: str, body: str) -> int:
+    """Return token count for a tier, cached per entry_id."""
+    with _TOKEN_CACHE_LOCK:
+        cache_entry = _TOKEN_CACHE.setdefault(entry_id, {})
+        if tier in cache_entry:
+            return cache_entry[tier]
+    import tiktoken
+    enc = tiktoken.get_encoding("cl100k_base")
+    if tier == "L0":
+        text = get_l0(entry_id, body)
+    elif tier == "L1":
+        text = get_l1(entry_id, body)
+    else:
+        text = body
+    n = len(enc.encode(text))
+    with _TOKEN_CACHE_LOCK:
+        _TOKEN_CACHE.setdefault(entry_id, {})[tier] = n
+    return n
+
+
 def invalidate(entry_id: str) -> None:
+    """Remove cached L0/L1 for entry_id."""
     for p in (_l0_path(entry_id), _l1_path(entry_id)):
         if p.exists():
             p.unlink()
+    with _TOKEN_CACHE_LOCK:
+        _TOKEN_CACHE.pop(entry_id, None)  # also clear token cache
 
 
 def warm_all(verbose: bool = False) -> tuple[int, int]:
