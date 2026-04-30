@@ -20,7 +20,6 @@ import time
 from pathlib import Path
 
 HOLDER_STALE_MS = 60 * 60 * 1000  # 1h
-SAME_PID_ACTIVE_MS = 60 * 1000  # 1 min — same-process "still running" window
 
 
 def _is_pid_alive(pid: int) -> bool:
@@ -63,12 +62,7 @@ def try_acquire(lock_path: Path) -> float | None:
     age_ms = (time.time() * 1000 - prior_mtime) if prior_mtime is not None else float("inf")
     fresh = age_ms < HOLDER_STALE_MS
     if fresh and holder_pid is not None and _is_pid_alive(holder_pid):
-        # Same-process re-entry: allow if the lock is older than 1 min
-        # (prior run finished; mtime just carries lastTaskRunAt).
-        if holder_pid == os.getpid() and age_ms >= SAME_PID_ACTIVE_MS:
-            pass  # fall through to re-acquire
-        else:
-            return None
+        return None
 
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_path.write_text(str(os.getpid()))

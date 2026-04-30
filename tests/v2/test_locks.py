@@ -14,10 +14,11 @@ def test_acquire_creates_lock(tmp_path):
 
 def test_acquire_returns_prior_mtime(tmp_path):
     lock_path = tmp_path / "task.lock"
-    locks.try_acquire(lock_path)
-    earlier = time.time() - 600
+    earlier = time.time() - 7200  # 2h ago, > HOLDER_STALE_MS (1h)
+    lock_path.write_text("999999")  # almost-certainly-dead PID
     os.utime(lock_path, (earlier, earlier))
     prior = locks.try_acquire(lock_path)
+    assert prior is not None
     assert abs(prior - earlier * 1000) < 100  # within 100ms (mtime precision)
 
 
