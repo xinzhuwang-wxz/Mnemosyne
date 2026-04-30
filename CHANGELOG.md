@@ -5,6 +5,73 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0rc1] — 2026-05-01 (v2.0 release candidate)
+
+Final v2.0 milestone — closes the agent-native automatic memory story
+introduced in 2.0.0a1/a2/a3. This release wires β to real litellm,
+adds the 5 host-integration MCP tools, the Claude Code `setup-claude-code`
++ `hook` CLI subcommand, and a `doctor` diagnostic command.
+
+### Added
+- Real β LLM wiring via litellm tool-use (`_invoke_beta_llm` no longer a
+  stub). Resolves model + API key from `[beta].model` config; translates
+  internal message shape to OpenAI Chat format; parses `tool_calls`,
+  token usage, and `finish_reason` back into our internal dict shape.
+  Any litellm exception → safe halt (stop=True).
+- `_beta_tool_schemas.py` — single source of truth for the 6 dream tools'
+  OpenAI function-calling schemas, shared by `_invoke_beta_llm`.
+- 5 new MCP tools (path B in spec §6.3):
+  - `start_session(session_id, agent_id, host)` → bootstrap text
+  - `append_session_note(session_id, content)` → manual transcript forwarding
+  - `end_session(session_id)` → drains α + finalizes
+  - `remember(content, layer, tags, confidence)` → fast-path write through gates
+  - `consolidate_now(session_id?, project_slug?)` → manual α/β trigger
+- 3 CLI hook subcommands (path A in spec §6.1):
+  - `mnemosyne hook session-start` → prints bootstrap to stdout
+  - `mnemosyne hook turn-end` → reads stdin → appends to session notes
+  - `mnemosyne hook session-end` → drains α + ends session
+- `mnemosyne setup-claude-code` (with `--dry-run` and `--uninstall`):
+  idempotent install/uninstall of 3 hook entries in `~/.claude/settings.json`,
+  using `_managed_by: "mnemosyne"` field markers so user-authored hooks
+  coexist safely.
+- `mnemosyne doctor` (with `--json`) — diagnostic dump: version, migration
+  marker, locks present, last 10 events, registered scheduled tasks, Claude
+  Code hook status. Sets `MNEMOSYNE_SCHEDULER_INLINE=0` internally so doctor
+  itself never triggers a real tick.
+
+### Changed
+- `_beta_agent._invoke_beta_llm` is now production-ready. The β-T6 stub
+  fallback (returning `stop=True` on any failure) is preserved as the
+  exception path so β tests written for v2.0-beta still pass unchanged.
+- `mcp_server.create_server` now registers 5 additional tool builders
+  alongside the existing 8 v1 tools.
+- `mnemosyne compact` CLI no longer crashes — fixed shape mismatch where it
+  treated `compact_all()`'s `list[CompactionStats]` return as a single stats
+  object (`AttributeError`); now aggregates via sum across the list.
+
+### Documentation
+- README.md / README_zh.md / README_ko.md updated with v2.0 quick start
+  (`pip install + setup-claude-code` workflow), 3-layer model, and the 3
+  write gates.
+
+### Test count growth
+- Foundation: 136 v2 tests (baseline)
+- α: +50 (186)
+- β: +50 (236)
+- integrations: ~+40 (~276)
+- Plus all 164 v1 tests still pass — full suite at 439/439.
+- Zero flakiness across two consecutive full-suite runs.
+
+### Closing v2.0
+- v2.0.0a1 / a2 / a3 are intermediate alphas; 2.0.0rc1 is the first
+  candidate for the public 2.0.0 release. Remaining open items for 2.0.0:
+  - Multi-platform CI (currently dev-tested on macOS Darwin 25.3.0 + Linux)
+  - Comprehensive API docs (mkdocs site)
+  - User-layer FTS indexing (still deferred to 2.1)
+  - User-layer auto promotion in dream (still deferred to 2.1)
+  - Cross-process daemon (still deferred to 2.1; current
+    `MNEMOSYNE_SCHEDULER_INLINE=0` env var is the production knob)
+
 ## [2.0.0a3] — 2026-04-30 (v2.0-beta)
 
 β cold path lands. Embedded scheduler runs maintenance tasks between agent
