@@ -32,26 +32,135 @@ class BetaAgentResult:
     tool_calls_per_turn: list[int] = None  # type: ignore[assignment]
 
 
-def _invoke_beta_llm(messages: list[dict], model: str, tools: list[dict]) -> dict:
-    """Indirect LLM call — single point that tests monkeypatch.
-
-    Production: routes through litellm. Returns a dict with:
-      - tool_calls: list of {name, args, id}
-      - input_tokens: int
-      - output_tokens: int
-      - stop: bool (True if model wants to halt)
-
-    Plan B placeholder: actual litellm wiring is in the test path via
-    monkeypatch; production wiring lands in v2.0-integrations. For now
-    this returns stop=True so production execution exits cleanly without
-    making HTTP calls.
+def _resolve_beta_model() -> tuple[dict | None, str | None]:
+    """Read the β model config + API key. Returns (model_cfg, api_key) or (None, None)
+    if config can't resolve a β model. Mirrors α's `MemoryExtractor._resolve_model`
+    pattern but uses `[beta].model` from foundation config.
     """
     try:
-        import litellm  # noqa: F401
-    except ImportError:
+        from .config import load as load_config
+        cfg = load_config()
+        beta_model = cfg.beta.model
+        if not beta_model:
+            return None, None
+        models = cfg.models
+        model_cfg = None
+        for name, m in models.items():
+            if getattr(m, "model", "") == beta_model:
+                model_cfg = m
+                break
+        if model_cfg is None:
+            model_cfg = models.get("default")
+        if model_cfg is None:
+            return None, None
+        api_key = cfg.resolve_api_key(model_cfg)
+        return ({"model": beta_model,
+                 "base_url": getattr(model_cfg, "base_url", "") or None}, api_key)
+    except Exception:  # noqa: BLE001
+        return None, None
+
+
+def _invoke_beta_llm(messages: list[dict], model: str, tools: list[dict]) -> dict:
+    """Real β LLM call — multi-turn tool use via litellm.
+
+    Translates our message shape to OpenAI format, builds the 6-tool schema
+    from `_beta_tool_schemas`, calls `litellm.completion`, and translates
+    response back. Any litellm exception → safe halt.
+    """
+    model_cfg, api_key = _resolve_beta_model()
+    if model_cfg is None:
         return {"tool_calls": [], "input_tokens": 0, "output_tokens": 0, "stop": True}
 
-    return {"tool_calls": [], "input_tokens": 0, "output_tokens": 0, "stop": True}
+    try:
+        import litellm
+        from . import _beta_tool_schemas as _schemas
+
+        kwargs: dict = {
+            "model": model_cfg.get("model", model),
+            "messages": _normalize_messages(messages),
+            "tools": _schemas.dream_tools_openai_format(),
+        }
+        if api_key:
+            kwargs["api_key"] = api_key
+        if model_cfg.get("base_url"):
+            kwargs["base_url"] = model_cfg["base_url"]
+
+        response = litellm.completion(**kwargs)
+        choice = response.choices[0]
+        msg = choice.message
+        finish = (choice.finish_reason or "stop").lower()
+        stop = finish in ("stop", "end_turn", "length")  # length = output cap reached
+
+        tool_calls_out: list[dict] = []
+        raw_calls = getattr(msg, "tool_calls", None) or []
+        import json as _json
+        for tc in raw_calls:
+            args_str = getattr(tc.function, "arguments", "{}")
+            try:
+                args = _json.loads(args_str) if args_str else {}
+            except (ValueError, TypeError):
+                args = {}
+            tool_calls_out.append({
+                "name": getattr(tc.function, "name", ""),
+                "args": args,
+                "id": getattr(tc, "id", ""),
+            })
+
+        usage = getattr(response, "usage", None)
+        in_t = getattr(usage, "prompt_tokens", 0) if usage else 0
+        out_t = getattr(usage, "completion_tokens", 0) if usage else 0
+
+        return {
+            "tool_calls": tool_calls_out,
+            "input_tokens": int(in_t),
+            "output_tokens": int(out_t),
+            "stop": stop and not tool_calls_out,
+        }
+    except Exception:  # noqa: BLE001
+        return {"tool_calls": [], "input_tokens": 0, "output_tokens": 0, "stop": True}
+
+
+def _normalize_messages(messages: list[dict]) -> list[dict]:
+    """Translate our internal message shape into OpenAI Chat format.
+
+    Internal shape (from run_beta_agent):
+      - {"role": "user", "content": str}
+      - {"role": "assistant", "tool_calls": [...]}  (reflected from prior turn)
+      - {"role": "tool", "result": {tool_call_id, output|error}}
+    OpenAI expects:
+      - {"role": "user|assistant|tool|system", ...}
+      - assistant w/ tool_calls: {"role":"assistant","content":None,"tool_calls":[{"id":..,"type":"function","function":{"name":..,"arguments":json}}]}
+      - tool result: {"role":"tool","tool_call_id":..,"content":str}
+    """
+    import json as _json
+    out: list[dict] = []
+    for m in messages:
+        role = m.get("role", "")
+        if role == "user":
+            out.append({"role": "user", "content": m.get("content", "")})
+        elif role == "assistant" and "tool_calls" in m:
+            tcs = []
+            for tc in m["tool_calls"]:
+                tcs.append({
+                    "id": tc.get("id", ""),
+                    "type": "function",
+                    "function": {
+                        "name": tc.get("name", ""),
+                        "arguments": _json.dumps(tc.get("args", {})),
+                    },
+                })
+            out.append({"role": "assistant", "content": None, "tool_calls": tcs})
+        elif role == "tool":
+            res = m.get("result", {}) or {}
+            content = res.get("output") if "output" in res else res.get("error", "")
+            out.append({
+                "role": "tool",
+                "tool_call_id": res.get("tool_call_id", ""),
+                "content": str(content),
+            })
+        else:
+            out.append(m)
+    return out
 
 
 def run_beta_agent(
