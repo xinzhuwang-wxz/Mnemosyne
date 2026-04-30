@@ -414,3 +414,66 @@ def distill_sync(*, session, slug: str, alpha_config) -> DistillResult:
                actual_cost_usd=round(result.get("actual_cost_usd", 0.0), 4))
 
     return DistillResult(applied=applied, skipped=skipped, cursor_advanced=True)
+
+
+def dispatch_async(*, state: _AlphaState, ctx, distill_fn=distill_sync) -> None:
+    """Fire-and-forget α dispatch with trailing-run merge.
+
+    `ctx` is duck-typed — needs .session, .slug, .alpha_config attributes.
+    `distill_fn` is the actual orchestrator (defaults to distill_sync; tests
+    override).
+
+    State machine:
+      - in_progress=False → spawn worker thread; flip in_progress=True
+      - in_progress=True  → stash ctx into pending_context (overwrites);
+                            current worker's finally block re-dispatches.
+      - drain() awaits all in_flight_threads with timeout.
+    """
+    with state.lock:
+        if state.in_progress:
+            state.pending_context = ctx
+            return
+        state.in_progress = True
+
+    def _worker():
+        try:
+            distill_fn(
+                session=ctx.session,
+                slug=ctx.slug,
+                alpha_config=ctx.alpha_config,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            with state.lock:
+                state.in_progress = False
+                pending = state.pending_context
+                state.pending_context = None
+                # Prune dead threads to keep list bounded across long sessions
+                state.in_flight_threads = [
+                    t for t in state.in_flight_threads if t.is_alive()
+                ]
+            if pending is not None:
+                dispatch_async(state=state, ctx=pending, distill_fn=distill_fn)
+
+    t = threading.Thread(target=_worker, daemon=True, name=f"alpha-{ctx.slug}")
+    state.in_flight_threads.append(t)
+    t.start()
+
+
+def drain(state: _AlphaState, *, timeout: float = 60.0) -> None:
+    """Await all in_flight_threads with bounded timeout. Best-effort — if a
+    worker is genuinely stuck past timeout, returns anyway (caller's process
+    is exiting; daemon threads die with parent)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        alive = [t for t in state.in_flight_threads if t.is_alive()]
+        if not alive:
+            return
+        remaining = max(0.0, deadline - time.time())
+        for t in alive:
+            slice_t = max(0.01, min(remaining, 0.1))
+            t.join(slice_t)
+            remaining = max(0.0, deadline - time.time())
+            if remaining <= 0:
+                break
