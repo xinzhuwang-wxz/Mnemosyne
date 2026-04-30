@@ -55,3 +55,47 @@ def should_distill(
         if elapsed_min >= minutes_threshold:
             return True
     return False
+
+
+from pathlib import Path
+import frontmatter
+
+from . import index_cap, layers
+
+
+def build_manifest(*, layer: str, slug: str | None = None) -> str:
+    """Read layer's .index.md (truncated) + frontmatter descriptions of its
+    *.md files. Returns empty string if layer has no content yet."""
+    if layer == "user":
+        base = layers.user_dir()
+    elif layer == "project":
+        if slug is None:
+            return ""
+        base = layers.project_memory_dir(slug)
+    else:
+        return ""
+
+    if not base.is_dir():
+        return ""
+
+    parts: list[str] = []
+
+    index = base / ".index.md"
+    if index.exists():
+        raw = index.read_text(encoding="utf-8")
+        parts.append(index_cap.truncate_index(raw).content)
+
+    for md in sorted(base.glob("*.md")):
+        if md.name == ".index.md":
+            continue
+        try:
+            post = frontmatter.load(md)
+            desc = post.metadata.get("description", "")
+            if desc:
+                parts.append(f"- {md.name}: {desc}")
+            else:
+                parts.append(f"- {md.name}")
+        except (OSError, ValueError):
+            continue
+
+    return "\n".join(parts).strip()

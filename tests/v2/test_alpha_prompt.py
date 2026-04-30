@@ -53,3 +53,34 @@ def test_build_prompt_skip_empty_user_manifest():
     )
     assert "p" in out
     assert "x" in out
+
+
+def test_build_manifest_user_layer(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import alpha, layers
+    layers.ensure_layer_dirs(slug="abc")
+    udir = layers.user_dir()
+    (udir / ".index.md").write_text("- [feedback.md](feedback.md) — prefs\n")
+    (udir / "feedback.md").write_text("---\ndescription: testing prefs\ntags: []\n---\n")
+    manifest = alpha.build_manifest(layer="user")
+    assert "feedback.md" in manifest
+    assert "testing prefs" in manifest
+
+
+def test_build_manifest_project_layer(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import alpha, layers
+    layers.ensure_layer_dirs(slug="abc")
+    pmem = layers.project_memory_dir("abc")
+    (pmem / ".index.md").write_text("- [auth.md](auth.md) — auth notes\n")
+    (pmem / "auth.md").write_text("---\ndescription: auth\ntags: []\n---\n")
+    manifest = alpha.build_manifest(layer="project", slug="abc")
+    assert "auth.md" in manifest
+
+
+def test_build_manifest_empty_layer(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    from mnemosyne import alpha, layers
+    layers.ensure_layer_dirs(slug="abc")
+    manifest = alpha.build_manifest(layer="user")
+    assert manifest == "" or "_(none)_" in manifest
