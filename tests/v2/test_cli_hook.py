@@ -53,3 +53,42 @@ def test_hook_session_end_marks_ended(runner, tmp_path, monkeypatch):
 def test_hook_unknown_subcommand(runner):
     result = runner.invoke(app, ["hook", "bogus"])
     assert result.exit_code != 0
+
+
+def test_setup_claude_code_install(runner, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    result = runner.invoke(app, ["setup-claude-code"])
+    assert result.exit_code == 0
+    sf = home / ".claude" / "settings.json"
+    assert sf.exists()
+    import json
+    settings = json.loads(sf.read_text())
+    assert "hooks" in settings
+
+
+def test_setup_claude_code_dry_run(runner, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    result = runner.invoke(app, ["setup-claude-code", "--dry-run"])
+    assert result.exit_code == 0
+    # File NOT created
+    assert not (home / ".claude" / "settings.json").exists()
+
+
+def test_setup_claude_code_uninstall(runner, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    runner.invoke(app, ["setup-claude-code"])
+    result = runner.invoke(app, ["setup-claude-code", "--uninstall"])
+    assert result.exit_code == 0
+    import json
+    sf = home / ".claude" / "settings.json"
+    settings = json.loads(sf.read_text())
+    for event in ("SessionStart", "Stop", "SessionEnd"):
+        managed = [h for h in settings["hooks"].get(event, [])
+                   if h.get("_managed_by") == "mnemosyne"]
+        assert len(managed) == 0

@@ -132,6 +132,34 @@ def hook_session_end():
         pass
 
 
+# ─── setup-claude-code ──────────────────────────────────────────────────
+
+
+@app.command(name="setup-claude-code")
+@_handle_errors
+def setup_claude_code(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would change without writing."),
+    uninstall: bool = typer.Option(False, "--uninstall", help="Remove Mnemosyne hooks from ~/.claude/settings.json."),
+):
+    """Install (or uninstall) Mnemosyne hooks in ~/.claude/settings.json."""
+    from . import _claude_code_hooks as _cch
+    if uninstall:
+        result = _cch.uninstall()
+        console.print(f"[green]Uninstalled[/green] mnemosyne hooks: {result['removed']}")
+        return
+    summary = _cch.install(dry_run=dry_run)
+    if dry_run:
+        console.print(f"[yellow]Dry run[/yellow] — would add hooks for: {summary['would_add']}")
+        if summary["would_skip"]:
+            console.print(f"  (already present, refresh-only): {summary['would_skip']}")
+        return
+    if summary["would_add"]:
+        console.print(f"[green]Installed[/green] mnemosyne hooks for: {summary['would_add']}")
+    if summary["would_skip"]:
+        console.print(f"  (already present, refreshed): {summary['would_skip']}")
+    console.print(f"  Settings file: {_cch.settings_path()}")
+
+
 # ─── write ──────────────────────────────────────────────────────────────
 
 
