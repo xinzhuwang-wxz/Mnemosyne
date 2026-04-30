@@ -76,3 +76,15 @@ def tick() -> None:
         except Exception as exc:  # noqa: BLE001
             events.emit("scheduler_task_failed", task=task.name, error=str(exc))
             locks.rollback(lock_path, prior_mtime)
+
+
+def register_defaults() -> None:
+    """Idempotently register the 4 built-in v2.0-beta tasks."""
+    from ._tasks import freshness as _f
+    from ._tasks import prune_session as _ps
+    from ._tasks import compact as _c
+    from ._tasks import dream as _d
+    for factory in (_f.default_task, _ps.default_task, _c.default_task, _d.default_task):
+        t = factory()
+        if t.name not in _REGISTRY:
+            register_task(t)

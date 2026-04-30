@@ -58,6 +58,23 @@ class Mnemosyne:
             import logging
             logging.getLogger("mnemosyne").warning("v2 layer init deferred: %s", exc)
 
+        # v2 scheduler: register default tasks + best-effort tick.
+        # tick() is cheap when nothing is due (one stat per task); when due,
+        # tasks run synchronously in caller's thread. v2.0-beta keeps
+        # `_invoke_beta_llm` as a no-op stub so dream's "synchronous in
+        # __init__" cost is zero today; v2.0-integrations will wire real
+        # litellm AND move the tick to a daemon thread.
+        # Set MNEMOSYNE_SCHEDULER_INLINE=0 to skip the tick.
+        try:
+            import os as _os
+            if _os.environ.get("MNEMOSYNE_SCHEDULER_INLINE", "1") != "0":
+                from . import scheduler as _v2_scheduler
+                _v2_scheduler.register_defaults()
+                _v2_scheduler.tick()
+        except Exception as exc:  # noqa: BLE001
+            import logging
+            logging.getLogger("mnemosyne").warning("v2 scheduler tick deferred: %s", exc)
+
         # Auto-initialize git repo if configured (v1.0 design §5.1)
         if self.config.git.auto_init:
             from .store import git as _git_store
