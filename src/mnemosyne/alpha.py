@@ -99,3 +99,11 @@ def build_manifest(*, layer: str, slug: str | None = None) -> str:
             continue
 
     return "\n".join(parts).strip()
+
+
+def has_explicit_writes_since(session, since_ts: float) -> bool:
+    """Skip α if agent already explicitly wrote during the cursor → now window
+    (spec §3.3 / chapter 4.3 mutex). Thin wrapper around Session's
+    explicit_writes_since for symmetry with other α helpers."""
+    writes = session.explicit_writes_since(since_ts)
+    return len(writes) > 0
