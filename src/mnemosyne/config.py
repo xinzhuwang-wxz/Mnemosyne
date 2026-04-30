@@ -99,6 +99,63 @@ class SourcesConfig:
 
 
 @dataclass
+class LayersConfig:
+    project_path: str = "auto"            # "auto" | "home" | "repo"
+    project_slug_strategy: str = "cwd-hash"  # "cwd-hash" | "git-root-hash" | "explicit"
+
+
+@dataclass
+class BootstrapConfig:
+    total_tokens: int = 2000
+    selector_mode: str = "static_split"   # "static_split" | "sonnet_select" (v2.1)
+
+
+@dataclass
+class HooksConfig:
+    session_threshold_bytes: int = 32768
+    session_threshold_turns: int = 20
+    session_threshold_minutes: int = 30
+    remember_layer_default: str = "auto"
+
+
+@dataclass
+class SchedulerConfig:
+    """Stubs for Plan A; consumed by v2.0-beta plan."""
+    dream_min_hours: int = 24
+    dream_min_sessions: int = 5
+    compact_min_hours: int = 24
+    freshness_min_hours: int = 6
+    prune_session_min_hours: int = 24
+    session_retention_days: int = 7
+    orphan_session_days: int = 30
+
+
+@dataclass
+class AlphaConfig:
+    """Stubs for Plan A; consumed by v2.0-alpha plan."""
+    model: str = "claude-haiku-4-5"
+    min_confidence: float = 0.7
+    max_input_tokens: int = 12000
+    max_output_tokens: int = 2000
+    cost_cap_usd: float = 0.05
+
+
+@dataclass
+class BetaConfig:
+    """Stubs for Plan A; consumed by v2.0-beta plan."""
+    model: str = "claude-sonnet-4-6"
+    min_confidence: float = 0.6
+    max_turns: int = 5
+    cost_cap_usd_per_project: float = 0.50
+
+
+@dataclass
+class SecretsConfig:
+    enabled: bool = True
+    custom_rules_path: str = ""
+
+
+@dataclass
 class Config:
     models: dict[str, ModelConfig] = field(default_factory=dict)
     store: StoreConfig = field(default_factory=StoreConfig)
@@ -108,6 +165,14 @@ class Config:
     mcp: MCPConfig = field(default_factory=MCPConfig)
     git: GitConfig = field(default_factory=GitConfig)
     sources: SourcesConfig = field(default_factory=SourcesConfig)
+    # v2
+    layers: LayersConfig = field(default_factory=LayersConfig)
+    bootstrap: BootstrapConfig = field(default_factory=BootstrapConfig)
+    hooks: HooksConfig = field(default_factory=HooksConfig)
+    scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    alpha: AlphaConfig = field(default_factory=AlphaConfig)
+    beta: BetaConfig = field(default_factory=BetaConfig)
+    secrets: SecretsConfig = field(default_factory=SecretsConfig)
 
     def model_for(self, stage: str) -> ModelConfig:
         return self.models.get(stage) or self.models.get("default") or ModelConfig()
@@ -144,28 +209,26 @@ def load(path: Path | None = None) -> Config:
         with open(path, "rb") as f:
             raw = tomllib.load(f)
 
+    def _get(name: str) -> dict:
+        v = raw.get(name)
+        return v if isinstance(v, dict) else {}
+
     return Config(
-        models=_build_models(raw.get("models", {}) if isinstance(raw.get("models"), dict) else {}),
-        store=_build_dataclass(
-            StoreConfig, raw.get("store", {}) if isinstance(raw.get("store"), dict) else {}
-        ),
-        retrieval=_build_dataclass(
-            RetrievalConfig,
-            raw.get("retrieval", {}) if isinstance(raw.get("retrieval"), dict) else {},
-        ),
-        extraction=_build_dataclass(
-            ExtractionConfig,
-            raw.get("extraction", {}) if isinstance(raw.get("extraction"), dict) else {},
-        ),
-        compact=_build_dataclass(
-            CompactConfig, raw.get("compact", {}) if isinstance(raw.get("compact"), dict) else {}
-        ),
-        mcp=_build_dataclass(MCPConfig, raw.get("mcp", {}) if isinstance(raw.get("mcp"), dict) else {}),
-        git=_build_dataclass(GitConfig, raw.get("git", {}) if isinstance(raw.get("git"), dict) else {}),
-        sources=_build_dataclass(
-            SourcesConfig,
-            raw.get("sources", {}) if isinstance(raw.get("sources"), dict) else {},
-        ),
+        models=_build_models(_get("models")),
+        store=_build_dataclass(StoreConfig, _get("store")),
+        retrieval=_build_dataclass(RetrievalConfig, _get("retrieval")),
+        extraction=_build_dataclass(ExtractionConfig, _get("extraction")),
+        compact=_build_dataclass(CompactConfig, _get("compact")),
+        mcp=_build_dataclass(MCPConfig, _get("mcp")),
+        git=_build_dataclass(GitConfig, _get("git")),
+        sources=_build_dataclass(SourcesConfig, _get("sources")),
+        layers=_build_dataclass(LayersConfig, _get("layers")),
+        bootstrap=_build_dataclass(BootstrapConfig, _get("bootstrap")),
+        hooks=_build_dataclass(HooksConfig, _get("hooks")),
+        scheduler=_build_dataclass(SchedulerConfig, _get("scheduler")),
+        alpha=_build_dataclass(AlphaConfig, _get("alpha")),
+        beta=_build_dataclass(BetaConfig, _get("beta")),
+        secrets=_build_dataclass(SecretsConfig, _get("secrets")),
     )
 
 
@@ -225,6 +288,47 @@ enabled = true
 transport = "streamable-http"
 host = "127.0.0.1"
 port = 8743
+
+# ── v2.0 sections (added in v2.0-foundation) ─────────────────────────
+
+[layers]
+project_path = "auto"               # "auto" | "home" | "repo"
+project_slug_strategy = "cwd-hash"
+
+[bootstrap]
+total_tokens = 2000
+
+[hooks]
+session_threshold_bytes = 32768
+session_threshold_turns = 20
+session_threshold_minutes = 30
+remember_layer_default = "auto"
+
+[scheduler]
+dream_min_hours = 24
+dream_min_sessions = 5
+compact_min_hours = 24
+freshness_min_hours = 6
+prune_session_min_hours = 24
+session_retention_days = 7
+orphan_session_days = 30
+
+[alpha]
+model = "claude-haiku-4-5"
+min_confidence = 0.7
+max_input_tokens = 12000
+max_output_tokens = 2000
+cost_cap_usd = 0.05
+
+[beta]
+model = "claude-sonnet-4-6"
+min_confidence = 0.6
+max_turns = 5
+cost_cap_usd_per_project = 0.50
+
+[secrets]
+enabled = true
+custom_rules_path = ""
 """
 
 
