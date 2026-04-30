@@ -5,6 +5,60 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0a2] — 2026-04-30 (v2.0-alpha)
+
+α single-shot LLM distillation hot path lands. Sessions automatically
+distill notes → project-layer memories at byte/turn/time thresholds,
+behind 3 gates with pre-call token truncation + post-call cost rejection.
+
+### Added
+- `Mnemosyne.session(...)` `observe_turn` now auto-dispatches α at
+  configurable thresholds (`[hooks].session_threshold_{bytes,turns,minutes}`).
+  Default thresholds: 32KB / 20 turns / 30 min — any one fires the dispatch.
+- α distill orchestrator (`alpha.distill_sync`) — reads notes window past
+  cursor → builds project + user memory manifests → calls LLM (single-shot
+  via `_invoke_llm`, defaults to `claude-haiku-4-5` per `[alpha].model`)
+  → applies tool calls through 3 gates → writes via existing v1 entries
+  pipeline (FTS-indexed) → advances cursor on success.
+- Trailing-run state machine (`alpha.dispatch_async`) — fire-and-forget
+  Thread dispatch with overwrite-pending semantic: while one α is running,
+  newest incoming context overwrites any prior pending; finally-block of
+  current worker re-dispatches once. Guarantees at most one trailing run
+  regardless of how many `observe_turn` calls land mid-flight.
+- `_SessionCtx.__exit__` forces a final α dispatch (regardless of
+  thresholds) and drains in-flight Threads with 60s soft timeout.
+- Pre-call truncation: prompt input tokens capped via
+  `cost.truncate_to_tokens` to `[alpha].max_input_tokens` (default 12000).
+  Post-call rejection: actual USD cost computed from token counts; if
+  exceeds `[alpha].cost_cap_usd` (default $0.05), tool calls are dropped
+  and cursor stays put for retry.
+- Mutex skip: if `m.write()` / `m.supersede()` (recorded as
+  `.explicit_writes.jsonl`) ran in the cursor → now window, α skips the
+  LLM call entirely and advances cursor past the explicit-write window.
+- New module `cost.py` — token estimation (tiktoken cl100k_base) +
+  hard-coded model price table (`claude-haiku-4-5`, `claude-sonnet-4-6`,
+  `claude-opus-4-7`, `gpt-4.1-mini`, `gpt-4.1`, `deepseek/deepseek-chat`).
+- New events recorded in `.events.jsonl`:
+  `alpha_started` / `alpha_completed` / `alpha_committed` /
+  `alpha_skipped_by_explicit_write` / `alpha_secret_blocked` /
+  `alpha_permission_blocked` / `alpha_low_confidence` / `alpha_apply_failed` /
+  `alpha_invalid_layer` / `alpha_cost_capped`.
+
+### Changed
+- `_SessionCtx.observe_turn(content=...)` is no longer purely append-only;
+  it now also runs threshold detection + α dispatch (asynchronously, so the
+  call still returns in O(1)). Forward-compat keyword args (`messages=`,
+  `tool_calls=`) added in v2.0-foundation remain unused for now —
+  v2.0-integrations will wire those for Claude Code's structured turns.
+
+### Not in this release (deferred)
+- β mini agent loop / dream consolidation → v2.0-beta
+- `scheduler.tick()` cross-process scheduler → v2.0-beta
+- `setup-claude-code` / hook CLI / new MCP tools → v2.0-integrations
+- User-layer FTS indexing (`remember(layer="user")` writes still NOT
+  searchable in this release) → v2.0-integrations
+- `consolidate_now` MCP tool / manual α trigger CLI → v2.0-integrations
+
 ## [2.0.0a1] — 2026-04-30 (v2.0-foundation alpha)
 
 First v2.0 milestone — the no-LLM data foundation for "agent-native automatic

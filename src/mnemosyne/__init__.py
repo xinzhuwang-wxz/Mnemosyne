@@ -13,7 +13,7 @@ from .config import Config, write_default_if_missing
 from .config import load as load_config
 from .paths import ensure_dirs, memory_dir, root
 
-__version__ = "2.0.0a1"
+__version__ = "2.0.0a2"
 
 
 class Mnemosyne:
