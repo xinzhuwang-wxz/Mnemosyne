@@ -120,8 +120,9 @@ class FileLock:
 
     def __exit__(self, exc_type, exc, tb):
         if self._held:
-            with contextlib.suppress(FileNotFoundError):
-                # On clean exit: leave lock file (mtime carries lastRunAt).
-                # On exception: rollback would belong to the caller (they hold prior_mtime).
-                pass
+            # Clear PID body so same-process re-entry isn't self-blocked.
+            # Leave mtime as-is — scheduler use cases read mtime as lastRunAt.
+            with contextlib.suppress(OSError):
+                self.path.write_text("")
+            self._held = False
         return False

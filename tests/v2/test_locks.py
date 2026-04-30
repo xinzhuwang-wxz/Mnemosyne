@@ -68,3 +68,18 @@ def test_filelock_context_acquire_release(tmp_path):
     lock_path = tmp_path / "p.lock"
     with locks.FileLock(lock_path, timeout=2.0):
         assert locks.try_acquire(lock_path) is None
+
+
+def test_filelock_releases_on_exit_allowing_reentry(tmp_path):
+    """Same process must be able to re-acquire after exiting the FileLock
+    context — required by spec §3.5 (project lock shared by α/β/explicit-write
+    across multiple turns in one session)."""
+    lock_path = tmp_path / "p.lock"
+    with locks.FileLock(lock_path, timeout=2.0):
+        pass  # acquire + release immediately
+    # Re-acquire from the same process should succeed
+    with locks.FileLock(lock_path, timeout=2.0):
+        pass
+    # And try_acquire on the empty-body file should also succeed
+    prior = locks.try_acquire(lock_path)
+    assert prior is not None
