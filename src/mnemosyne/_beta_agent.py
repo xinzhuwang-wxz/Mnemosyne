@@ -118,3 +118,61 @@ def run_beta_agent(
 
     result.max_turns_reached = True
     return result
+
+
+def tool_list_memories(*, layer: str, slug: str | None = None) -> list[dict]:
+    """β tool: list memories in a layer. Returns [{filename, description}]."""
+    from . import layers as _layers
+    import frontmatter as _fm
+
+    if layer == "user":
+        base = _layers.user_dir()
+    elif layer == "project" and slug:
+        base = _layers.project_memory_dir(slug)
+    else:
+        return []
+
+    if not base.is_dir():
+        return []
+
+    out: list[dict] = []
+    for md in sorted(base.glob("*.md")):
+        if md.name == ".index.md":
+            continue
+        try:
+            post = _fm.load(md)
+            out.append({
+                "filename": md.name,
+                "description": str(post.metadata.get("description", "")),
+            })
+        except (OSError, ValueError):
+            out.append({"filename": md.name, "description": ""})
+    return out
+
+
+def tool_read_memory(*, slug: str, path: str, layer: str = "project") -> str:
+    """β tool: read a memory file's content. Returns full text or error string."""
+    from . import layers as _layers
+
+    if layer == "user":
+        base = _layers.user_dir()
+    elif layer == "project":
+        base = _layers.project_memory_dir(slug)
+    else:
+        return f"error: unknown layer {layer!r}"
+
+    target = base / path
+    try:
+        return target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return f"error: file not found: {path}"
+    except OSError as exc:
+        return f"error: {exc}"
+
+
+def tool_search_memory(*, mnemosyne_instance, query: str, top_k: int = 10) -> list[dict]:
+    """β tool: search memories via v1 retrieval. Returns flat list of hits."""
+    try:
+        return mnemosyne_instance.search(query, top_k=top_k)
+    except Exception as exc:  # noqa: BLE001
+        return [{"error": str(exc)}]
