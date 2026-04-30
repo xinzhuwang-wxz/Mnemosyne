@@ -176,3 +176,158 @@ def tool_search_memory(*, mnemosyne_instance, query: str, top_k: int = 10) -> li
         return mnemosyne_instance.search(query, top_k=top_k)
     except Exception as exc:  # noqa: BLE001
         return [{"error": str(exc)}]
+
+
+def tool_write_memory(
+    *,
+    slug: str,
+    path: str,
+    content: str,
+    tags: list[str] | None = None,
+    confidence: float = 0.0,
+    layer: str = "project",
+    min_confidence: float = 0.6,
+) -> str:
+    """β tool: write a project-layer memory. Goes through 3 gates +
+    FTS sync (same pattern as α's apply_results)."""
+    from . import events, permissions, secrets, layers as _layers
+
+    tags = tags or []
+
+    # Gate 1: permissions (caller="beta", layer-locked to project for v2.0)
+    d = permissions.allow_write(layer, path, "beta", slug=slug)
+    if not d.allowed:
+        events.emit("beta_permission_blocked", path=path, reason=d.reason)
+        return f"blocked: {d.reason}"
+
+    # Gate 2: secrets
+    matches = secrets.scan(content)
+    if matches:
+        events.emit("beta_secret_blocked", path=path, rule_id=matches[0].rule_id)
+        return f"blocked: secret detected ({matches[0].rule_id})"
+
+    # Gate 3: confidence
+    if confidence < min_confidence:
+        events.emit("beta_low_confidence", path=path, confidence=confidence,
+                   threshold=min_confidence)
+        return f"skipped: confidence {confidence} < threshold {min_confidence}"
+
+    try:
+        target_path = _layers.project_memory_dir(slug) / path
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+
+        from .store import entries as _entries, files as _files, fts as _fts
+        from datetime import datetime, timezone
+        import frontmatter as _fm
+
+        if not target_path.exists():
+            fm = _files.default_frontmatter(
+                description="β-distilled memory",
+                tags=tags,
+            )
+            _files.write_file(target_path, fm, body="")
+            conn = _fts.connect()
+            try:
+                prefix = _files.validate_prefix(path)
+                _fts.upsert_file(conn, _fts.FileRow(
+                    path=path, prefix=prefix,
+                    description="β-distilled memory",
+                    tags=" ".join(tags), status="active",
+                    entry_count=0, created=fm["created"], updated=fm["updated"],
+                    needs_compact=0,
+                ))
+                conn.commit()
+            finally:
+                conn.close()
+
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+        eid = _entries.make_id(ts)
+        heading = _files.render_heading(
+            timestamp=ts, entry_id=eid, tags=tags,
+            source="beta", confidence=confidence,
+        )
+        post = _fm.load(target_path)
+        body = content.strip()
+        new_block = (f"\n\n{heading}\n{body}\n" if post.content.strip()
+                    else f"{heading}\n{body}\n")
+        post.content = (post.content.rstrip() + new_block) if post.content else new_block
+        post.metadata["entry_count"] = int(post.metadata.get("entry_count", 0)) + 1
+        post.metadata["updated"] = _files.today()
+        _files.atomic_write_text(target_path, _fm.dumps(post) + "\n")
+
+        conn = _fts.connect()
+        try:
+            _fts.insert_entry(
+                conn,
+                id=eid, path=path, prefix=_files.validate_prefix(path),
+                timestamp=ts, tags=" ".join(tags), content=body,
+                source="beta", confidence=confidence,
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        events.emit("beta_committed", path=path, entry_id=eid,
+                   layer="project", slug=slug, confidence=confidence)
+        return f"ok: written {path} (id={eid})"
+    except Exception as exc:  # noqa: BLE001
+        events.emit("beta_apply_failed", path=path, error=str(exc))
+        return f"error: {exc}"
+
+
+def tool_supersede(
+    *,
+    slug: str,
+    path: str,
+    old_id: str,
+    new_content: str,
+    reason: str = "",
+    tags: list[str] | None = None,
+    confidence: float = 0.7,
+) -> str:
+    """β tool: supersede an existing entry."""
+    from . import events
+    from .store import entries as _entries, fts as _fts
+
+    try:
+        conn = _fts.connect()
+        try:
+            new_eid = _entries.supersede_entry(
+                conn,
+                name=path,
+                old_entry_id=old_id,
+                new_content=new_content,
+                reason=reason,
+                tags=tags,
+                source="beta",
+                confidence=confidence,
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        events.emit("beta_superseded", path=path, old_id=old_id, new_id=new_eid,
+                   slug=slug)
+        return f"ok: superseded {old_id} → {new_eid}"
+    except Exception as exc:  # noqa: BLE001
+        events.emit("beta_supersede_failed", path=path, old_id=old_id, error=str(exc))
+        return f"error: {exc}"
+
+
+def tool_prune_index(*, slug: str, line_indices: list[int]) -> str:
+    """β tool: remove specified line indices from project's .index.md."""
+    from . import events, layers as _layers
+    from .store.files import atomic_write_text
+
+    index_path = _layers.project_memory_dir(slug) / ".index.md"
+    if not index_path.exists():
+        return f"error: .index.md not found for slug={slug}"
+
+    try:
+        lines = index_path.read_text(encoding="utf-8").split("\n")
+        keep = [ln for i, ln in enumerate(lines) if i not in set(line_indices)]
+        atomic_write_text(index_path, "\n".join(keep))
+        events.emit("beta_index_pruned", slug=slug, removed=len(line_indices))
+        return f"ok: pruned {len(line_indices)} lines"
+    except Exception as exc:  # noqa: BLE001
+        events.emit("beta_index_prune_failed", slug=slug, error=str(exc))
+        return f"error: {exc}"
