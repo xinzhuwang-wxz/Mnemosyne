@@ -516,6 +516,44 @@ def _build_end_session(mcp, config: Config):
     return end_session
 
 
+def _build_append_session_note(mcp, config: Config):
+    @mcp.tool()
+    def append_session_note(session_id: str, content: str) -> dict:
+        """Append content to session/<sid>/notes.md.
+
+        Hosts use this when they aren't auto-forwarding turn transcripts.
+        """
+        ctx = _SESSION_REGISTRY.get(session_id)
+        if ctx is None:
+            return {"session_id": session_id, "status": "unknown_session"}
+        try:
+            ctx.observe_turn(content=content)
+        except Exception as exc:  # noqa: BLE001
+            return {"session_id": session_id, "status": "error", "error": str(exc)}
+        return {"session_id": session_id, "status": "ok"}
+
+    return append_session_note
+
+
+def _build_remember(mcp, config: Config):
+    @mcp.tool()
+    def remember(content: str, layer: str = "auto",
+                 tags: list[str] | None = None,
+                 confidence: float = 1.0) -> dict:
+        """Fast-path memory write through 3 gates.
+
+        layer: "auto" (heuristic) | "user" | "project".
+        """
+        m = _get_mnemosyne(config)
+        eid = m.remember(content=content, layer=layer,
+                         tags=tags or [], confidence=confidence)
+        if eid is None:
+            return {"status": "blocked", "entry_id": None}
+        return {"status": "ok", "entry_id": eid}
+
+    return remember
+
+
 # ---------------------------------------------------------------------------
 # Server assembly
 # ---------------------------------------------------------------------------
@@ -555,6 +593,8 @@ def create_server(config: Config | None = None) -> Any:
     _build_why(mcp, config)
     _build_start_session(mcp, config)   # NEW
     _build_end_session(mcp, config)     # NEW
+    _build_append_session_note(mcp, config)
+    _build_remember(mcp, config)
 
     return mcp
 

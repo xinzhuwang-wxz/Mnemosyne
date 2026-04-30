@@ -64,3 +64,35 @@ def test_end_session_unknown_returns_error(mcp_server):
     out = _call_tool(mcp_server, "end_session", session_id="never-started")
     # Should not crash; either error string or noop result with status flag
     assert isinstance(out, dict)
+
+
+def test_append_session_note(mcp_server, tmp_path):
+    _call_tool(mcp_server, "start_session", session_id="t3")
+    out = _call_tool(mcp_server, "append_session_note",
+                     session_id="t3", content="user: hello\n")
+    assert out["status"] == "ok"
+    from mnemosyne import layers
+    notes = (layers.session_dir("t3") / "notes.md").read_text()
+    assert "user: hello" in notes
+
+
+def test_append_session_note_unknown_session(mcp_server):
+    out = _call_tool(mcp_server, "append_session_note",
+                     session_id="ghost", content="x")
+    assert out["status"] == "unknown_session"
+
+
+def test_remember_writes_user_layer(mcp_server, tmp_path):
+    out = _call_tool(mcp_server, "remember",
+                     content="我习惯用 ripgrep", layer="auto")
+    assert out["status"] == "ok"
+    assert "entry_id" in out
+    from mnemosyne import layers
+    user_files = list(layers.user_dir().glob("*.md"))
+    assert len(user_files) >= 1
+
+
+def test_remember_secret_blocked(mcp_server):
+    out = _call_tool(mcp_server, "remember",
+                     content=f"key=ghp_{'a' * 36}", layer="project")
+    assert out["status"] == "blocked"
