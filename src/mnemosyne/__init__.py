@@ -42,6 +42,22 @@ class Mnemosyne:
         configure(self._store_cfg)
         ensure_dirs()
 
+        # v2 auto-migration (idempotent; cheap stat if already done)
+        try:
+            from .migrate import v2_layered as _v2_migrate
+            _v2_migrate.run_if_needed()
+        except Exception as exc:  # noqa: BLE001
+            import logging
+            logging.getLogger("mnemosyne").warning("v2 migration deferred: %s", exc)
+
+        # v2 layer directories must exist before remember() / session() runs.
+        try:
+            from . import layers as _v2_layers, slug as _v2_slug
+            _v2_layers.ensure_layer_dirs(slug=_v2_slug.project_slug())
+        except Exception as exc:  # noqa: BLE001
+            import logging
+            logging.getLogger("mnemosyne").warning("v2 layer init deferred: %s", exc)
+
         # Auto-initialize git repo if configured (v1.0 design §5.1)
         if self.config.git.auto_init:
             from .store import git as _git_store

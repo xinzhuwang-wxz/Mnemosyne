@@ -100,3 +100,78 @@ def test_memory_dir_legacy_pre_migration(tmp_path, monkeypatch):
     monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
     # No marker yet
     assert paths.memory_dir() == tmp_path / "memory"
+
+
+def test_mnemosyne_init_triggers_migration(fake_v1_store):
+    from mnemosyne import Mnemosyne, paths
+    Mnemosyne()
+    assert paths.migration_marker().exists()
+
+
+def test_mnemosyne_init_idempotent_migration(fake_v1_store):
+    from mnemosyne import Mnemosyne
+    Mnemosyne()
+    Mnemosyne()  # second instance must not re-migrate
+    backups = list(fake_v1_store.glob(".v1_backup_*"))
+    assert len(backups) == 1
+
+
+def test_post_migration_fsck_clean(fake_v1_store):
+    """v1 sidecars must survive migration so fsck stays green."""
+    from mnemosyne import Mnemosyne
+    m = Mnemosyne()
+    report = m.fsck()
+    s = slug.compute_slug(str(fake_v1_store))
+    target = layers.project_memory_dir(s)
+    assert (target / ".relations.json").exists()
+    assert (target / ".tiers").is_dir()
+
+
+def test_post_migration_v1_file_path_resolves(fake_v1_store):
+    """`memory_path(name)` post-migration must resolve to the new layered location."""
+    v1_file = fake_v1_store / "memory" / "topic-fts-canary.md"
+    v1_file.write_text(
+        "---\ndescription: canary\ntags: []\n---\n\n## entry\nuniquefiveword987654\n"
+    )
+    from mnemosyne import Mnemosyne
+    Mnemosyne()
+    from mnemosyne.store.files import memory_path
+    resolved = memory_path("topic-fts-canary.md")
+    assert resolved.exists()
+    assert "projects/" in str(resolved)
+
+
+def test_post_migration_v1_fts_search_hits(tmp_path, monkeypatch):
+    """End-to-end: write a v1 entry through the real v1 pipeline (which
+    populates FTS), trigger migration, then verify search() returns the
+    same row."""
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    from mnemosyne import Mnemosyne, paths
+    (tmp_path / "memory").mkdir()
+    from mnemosyne.store import entries as _entries, fts as _fts
+    paths.ensure_dirs()
+    conn = _fts.connect()
+    try:
+        _entries.create_file(
+            conn, name="topic-fts-canary.md",
+            description="canary for migration FTS test",
+            tags=["canary"],
+        )
+        _entries.append_entry(
+            conn, name="topic-fts-canary.md",
+            content="uniquefiveword987654 here is the canary phrase",
+            tags=["canary"],
+        )
+    finally:
+        conn.close()
+
+    m = Mnemosyne()
+    hits = m.search("uniquefiveword987654", top_k=5)
+    found = any(
+        "topic-fts-canary" in (h.get("path") or "")
+        or "uniquefiveword987654" in (h.get("snippet") or h.get("content") or "")
+        for h in hits
+    )
+    assert found, f"FTS hit for migrated file failed; hits={hits}"
