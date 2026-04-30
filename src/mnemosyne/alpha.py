@@ -198,3 +198,133 @@ def call_alpha_with_caps(
         "output_tokens": raw.get("output_tokens", 0),
         "actual_cost_usd": actual_cost,
     }
+
+
+from . import permissions, secrets
+
+
+def apply_results(
+    *,
+    tool_calls: list[dict],
+    slug: str,
+    min_confidence: float,
+) -> tuple[int, int]:
+    """Apply each tool_call through 3 gates (permissions → secrets → confidence)
+    then write via entries.create_file + entries.append_entry. Returns
+    (applied_count, skipped_count). Per-tool-call failures are logged as events
+    but never raise to caller."""
+    applied = 0
+    skipped = 0
+    for tc in tool_calls:
+        if tc.get("name") != "write_memory":
+            skipped += 1
+            continue
+        inp = tc.get("input", {})
+        if not isinstance(inp, dict):
+            skipped += 1
+            continue
+
+        # alpha caller is locked to project layer
+        layer = inp.get("layer", "project")
+        if layer != "project":
+            events.emit("alpha_invalid_layer", layer=layer, requested=True)
+            skipped += 1
+            continue
+
+        path = inp.get("path", "")
+        content = inp.get("content", "")
+        tags = inp.get("tags", []) or []
+        confidence = float(inp.get("confidence", 0.0))
+
+        if not path or not content:
+            skipped += 1
+            continue
+
+        # Gate 1: permissions
+        d = permissions.allow_write("project", path, "alpha", slug=slug)
+        if not d.allowed:
+            events.emit("alpha_permission_blocked", path=path, reason=d.reason)
+            skipped += 1
+            continue
+
+        # Gate 2: secrets
+        matches = secrets.scan(content)
+        if matches:
+            events.emit("alpha_secret_blocked", path=path, rule_id=matches[0].rule_id)
+            skipped += 1
+            continue
+
+        # Gate 3: confidence
+        if confidence < min_confidence:
+            events.emit("alpha_low_confidence", path=path, confidence=confidence,
+                       threshold=min_confidence)
+            skipped += 1
+            continue
+
+        # Apply: write directly to layers.project_memory_dir(slug) bypassing
+        # paths.memory_dir() (which redirects only post-migration). FTS sync
+        # via fts.upsert_file + fts.insert_entry to maintain m.search compat.
+        try:
+            target_path = layers.project_memory_dir(slug) / path
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+
+            from .store import entries as _entries, files as _files, fts as _fts
+            from datetime import datetime, timezone
+            import frontmatter as _fm
+
+            if not target_path.exists():
+                fm = _files.default_frontmatter(
+                    description="α-distilled memory",
+                    tags=tags,
+                )
+                _files.write_file(target_path, fm, body="")
+                conn = _fts.connect()
+                try:
+                    prefix = _files.validate_prefix(path)
+                    _fts.upsert_file(conn, _fts.FileRow(
+                        path=path, prefix=prefix,
+                        description="α-distilled memory",
+                        tags=" ".join(tags), status="active",
+                        entry_count=0, created=fm["created"], updated=fm["updated"],
+                        needs_compact=0,
+                    ))
+                    conn.commit()
+                finally:
+                    conn.close()
+
+            ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+            eid = _entries.make_id(ts)
+            heading = _files.render_heading(
+                timestamp=ts, entry_id=eid, tags=tags,
+                source="alpha", confidence=confidence,
+            )
+            post = _fm.load(target_path)
+            body = content.strip()
+            new_block = (f"\n\n{heading}\n{body}\n" if post.content.strip()
+                        else f"{heading}\n{body}\n")
+            post.content = (post.content.rstrip() + new_block) if post.content else new_block
+            post.metadata["entry_count"] = int(post.metadata.get("entry_count", 0)) + 1
+            post.metadata["updated"] = _files.today()
+            _files.atomic_write_text(target_path, _fm.dumps(post) + "\n")
+
+            # Sync FTS — fts.insert_entry uses kwargs (id NOT entry_id; prefix required).
+            conn = _fts.connect()
+            try:
+                _fts.insert_entry(
+                    conn,
+                    id=eid, path=path, prefix=_files.validate_prefix(path),
+                    timestamp=ts, tags=" ".join(tags), content=body,
+                    source="alpha", confidence=confidence,
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            events.emit("alpha_committed", path=path, entry_id=eid,
+                       layer="project", slug=slug, confidence=confidence)
+            applied += 1
+        except Exception as exc:  # noqa: BLE001
+            events.emit("alpha_apply_failed", path=path, error=str(exc))
+            skipped += 1
+
+    return applied, skipped
