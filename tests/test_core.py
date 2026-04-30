@@ -6,7 +6,7 @@ from datetime import UTC
 def test_import():
     from mnemosyne import __version__
 
-    assert __version__ == "2.0.0a2"
+    assert __version__ == "2.0.0a3"
 
 
 def test_write_and_read():

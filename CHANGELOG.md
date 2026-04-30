@@ -5,6 +5,69 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0a3] — 2026-04-30 (v2.0-beta)
+
+β cold path lands. Embedded scheduler runs maintenance tasks between agent
+turns; dream consolidation reviews recent sessions and updates project
+memories via a multi-turn agent loop with a 6-tool surface.
+
+### Added
+- `scheduler.py` — task registry + `tick()` (lock-file-as-mtime pattern,
+  port of claude-code's autoDream gate model). Tasks fire when min_interval
+  has elapsed AND all gate_fns pass; cross-process mutex via FileLock; fail-
+  safe rollback on runner exception.
+- 4 built-in scheduled tasks:
+  - `freshness` (every 6h) — scan access_log activity. No LLM. v1's
+    hotness.compute_hotness is a pure function (no DB column to update);
+    v2.1 may add a hotness_cache table.
+  - `prune_session` (every 24h) — delete `sessions/<sid>/` with `ended_at`
+    older than `[scheduler].session_retention_days` (default 7) plus orphan
+    sessions (no `ended_at` but mtime > `orphan_session_days`, default 30).
+  - `compact` (every 24h) — wraps v1 `compact.compact_all()`; emits
+    `files_compacted` count from `len(list[CompactionStats])`.
+  - `dream` (every 24h) — β consolidation; gated on ≥5 recent sessions
+    via `_has_ready_slug` gate fn (prevents dream lock from advancing
+    when no slug is actually ready).
+- `_beta_agent.py` — multi-turn mini agent loop with tool dispatch.
+  maxTurns=5, cost cap (default $0.50/project), `_invoke_beta_llm`
+  monkeypatchable indirection for tests. Real litellm wiring is a v2.0-
+  integrations TODO; current production behavior is `stop=True` no-op.
+- 6 dream tools: `list_memories`, `read_memory`, `search_memory` (read-only;
+  delegate to v1 retrieval), `write_memory`, `supersede`, `prune_index`
+  (project-layer writes, all through 3 gates: permissions/secrets/confidence).
+- `_beta_prompt.py` — fixed 4-phase consolidation template (Orient → Gather
+  → Consolidate → Prune).
+- `_tasks/dream.py` — orchestrator: gathers session IDs touched since last
+  `dream.lock` mtime, builds prompt, acquires `project_<slug>.lock` (mutex
+  with α writes), runs β agent with bound tools, emits events
+  (`dream_started`/`completed`/`failed`/`skipped_insufficient_sessions`/
+  `lock_timeout`).
+- New events: `scheduler_task_fired` / `_failed`, `freshness_recomputed`,
+  `prune_session_completed`, `compact_completed` / `_failed`, `dream_*`,
+  `beta_committed` / `_secret_blocked` / `_permission_blocked` /
+  `_low_confidence` / `_apply_failed` / `_superseded` / `_supersede_failed` /
+  `_index_pruned` / `_index_prune_failed`.
+- `Mnemosyne.__init__` now calls `scheduler.register_defaults() +
+  scheduler.tick()` after migration. Set `MNEMOSYNE_SCHEDULER_INLINE=0`
+  env var to disable inline tick (escape hatch for downstream consumers
+  who wire real LLM before daemonizing).
+
+### Changed
+- α/β lock interaction: α's `_AlphaState.lock` is an in-process
+  `threading.Lock` for the trailing-run state machine. β's
+  `project_<slug>.lock` is a cross-process FileLock. They are
+  independent; same-project α + β writes serialize via v1's
+  per-path threading.Lock inside `_files.atomic_write_text`.
+- `scheduler.tick()` clears the lock PID body after a successful runner so
+  same-process re-entry within the holder-stale window is not blocked
+  (mirrors the FileLock fix from v2.0-foundation T3).
+
+### Not in this release (deferred)
+- Cross-process daemon for non-agent-driven scheduler ticks → v2.0-integrations
+- `setup-claude-code` / hook CLI / new MCP tools → v2.0-integrations
+- `consolidate_now` MCP tool / manual β trigger CLI → v2.0-integrations
+- User-layer FTS indexing / user-layer auto promotion → still deferred
+
 ## [2.0.0a2] — 2026-04-30 (v2.0-alpha)
 
 α single-shot LLM distillation hot path lands. Sessions automatically
