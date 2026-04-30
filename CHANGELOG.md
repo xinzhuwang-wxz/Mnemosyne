@@ -5,6 +5,80 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0a1] — 2026-04-30 (v2.0-foundation alpha)
+
+First v2.0 milestone — the no-LLM data foundation for "agent-native automatic
+memory". 22 tasks executed via subagent-driven TDD; 136 v2 tests + 164 v1 tests
+all green; zero LLM dependency in this release. α (single-shot distillation),
+β (mini agent dream), Claude Code hooks, and new MCP tools land in subsequent
+v2.0-alpha / v2.0-beta / v2.0-integrations plans.
+
+### Added
+- Three-layer storage: `~/.mnemosyne/{user/, projects/<slug>/, sessions/<sid>/}`
+  with `cwd-hash` slug strategy (port of claude-code's project keying). Override
+  via `MNEMOSYNE_PROJECT_SLUG` env or explicit argument.
+- `Mnemosyne.session(...)` context manager — start_session / bootstrap /
+  observe_turn / scoped remember / end_session with `.meta.json`, `notes.md`,
+  `.cursor.json`, `.explicit_writes.jsonl` per-session contract.
+- `Mnemosyne.remember(content, layer="auto"|"user"|"project")` — fast-path
+  write with three gates: permissions whitelist (caller × layer matrix),
+  gitleaks secret scanner (12 high-confidence rule classes, runtime-assembled
+  Anthropic prefix), confidence threshold. `auto` heuristic detects first-person
+  preference markers (`我习惯/我喜欢/...`, `I prefer/like/...`) → user layer;
+  default project. Project-layer writes route through `entries.append_entry`
+  for free FTS indexing.
+- `Mnemosyne.search_since(timestamp, *, top_k, layers)` — mtime-filtered
+  layered walk over user + project (post-migration redirect-aware).
+- Three-layer bootstrap renderer with token budget split (user 30% /
+  project_index 25% / project_recent 25% / project_hot 20%) and freshness
+  injection (`<system-reminder>` for entries older than 1 day).
+- `.index.md` 200-line / 25KB double cap (port of `truncateEntrypointContent`)
+  with WARNING suffix naming which cap fired.
+- Auto v1→v2 migration on first `Mnemosyne()` init: copies legacy
+  `~/.mnemosyne/memory/` (including `.tiers/`, `.relations.json`, all sidecars)
+  into `~/.mnemosyne/projects/<auto-slug>/memory/`, preserves backup at
+  `.v1_backup_<ts>/`, idempotent via `.migrated_v1` marker. Failure-safe
+  (copy-not-move; failure leaves v1 data in place to retry).
+- `events.jsonl` append-only event log at `~/.mnemosyne/.events.jsonl` with
+  microsecond-precision rotation (rename to `.events.<ts>.jsonl`, max 5
+  rotations). Captures session_started/ended, remember_committed/blocked,
+  migration_completed, alpha_secret_blocked (forward-compat).
+- Lock primitive (`locks.try_acquire` / `locks.rollback` / `locks.FileLock`) —
+  lock-file-as-mtime pattern (port of claude-code autoDream consolidationLock):
+  mtime is `lastTaskRunAt`, body is holder PID, stale (mtime + dead PID) is
+  reclaimable. `FileLock` is a spin-wait cross-process context manager that
+  clears its PID body on exit so same-process re-entry is not self-blocked.
+- Permissions whitelist (`permissions.allow_write`) — caller × layer matrix:
+  alpha→project, beta→project, remember→any, sources→user/project,
+  mcp_write→any (v1 compat). Includes path-traversal defense via
+  `Path.resolve()` + `relative_to()`.
+- Config schema additions: `[layers]` `[bootstrap]` `[hooks]` `[scheduler]`
+  `[alpha]` `[beta]` `[secrets]`. α/β/scheduler are stub configs that ship
+  early so hosts can write them before later plans wire the consumers.
+- `tests/v2/` regression set — 136 tests covering all of the above, including
+  sentinel tests that fail if any code path reaches `litellm` (Plan A
+  guarantees zero LLM dependency).
+
+### Changed
+- `paths.memory_dir()` redirects to `projects/<auto-slug>/memory/` once the
+  v1→v2 migration marker records `status: "migrated"` (transparent to all v1
+  callers; pre-migration users keep the legacy `~/.mnemosyne/memory/` path).
+- `context.bootstrap(...)` delegates to the new three-layer renderer
+  post-migration (signature unchanged; v1 path preserved as fallback).
+- `Mnemosyne.__init__` now auto-runs the v2 migration + `ensure_layer_dirs`
+  on every instantiation. Both wrapped in silent-except guards so any failure
+  degrades to a `logging.warning`, never to an exception in user code.
+
+### Not in this release (deferred)
+- α single-shot LLM distillation → v2.0-alpha plan
+- β mini agent loop / `dream` consolidation → v2.0-beta plan
+- `scheduler.tick()` (lock-file-as-mtime task scheduler) → v2.0-beta plan
+- Claude Code `setup-claude-code` / `mnemosyne hook` CLI / new MCP tools
+  → v2.0-integrations plan
+- User-layer FTS indexing for `remember(layer="user")` writes → v2.0-alpha
+- Per-project `.fts.db` split (currently still using single root `index.db`)
+  → v2.0-alpha or v2.0-beta
+
 ## [1.0.0rc1] — 2026-04-30 (release candidate)
 
 First public release candidate. The internal milestones below are
