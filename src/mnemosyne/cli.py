@@ -58,6 +58,80 @@ def _get_mnemosyne():
     return Mnemosyne()
 
 
+# ─── hook ───────────────────────────────────────────────────────────────
+
+# Bootstrap text printed by `mnemosyne hook session-start`. Bootstrap text comes
+# from _SessionCtx.bootstrap() — we just print it.
+
+hook_app = typer.Typer(
+    name="hook",
+    help="Claude Code session lifecycle hooks (called by ~/.claude/settings.json).",
+    no_args_is_help=True,
+)
+app.add_typer(hook_app, name="hook")
+
+
+def _hook_session_id() -> str:
+    """Resolve session id from $CLAUDE_SESSION_ID or fall back to a stable per-cwd default."""
+    import os
+    sid = os.environ.get("CLAUDE_SESSION_ID")
+    if sid:
+        return sid
+    from datetime import datetime, timezone
+    from . import slug as _slug
+    return f"cli-{_slug.compute_slug(os.getcwd())}-{datetime.now(timezone.utc).strftime('%Y%m%d')}"
+
+
+_HOOK_SESSIONS: dict[str, "object"] = {}
+
+
+@hook_app.command("session-start")
+@_handle_errors
+def hook_session_start():
+    """Print the v2 bootstrap context. Hooked from Claude Code's SessionStart event."""
+    from . import Mnemosyne
+    sid = _hook_session_id()
+    m = Mnemosyne()
+    ctx = m.session(session_id=sid).__enter__()
+    _HOOK_SESSIONS[sid] = ctx
+    print(ctx.bootstrap())
+
+
+@hook_app.command("turn-end")
+@_handle_errors
+def hook_turn_end():
+    """Append the latest turn to session notes. Reads transcript content from stdin."""
+    import sys as _sys
+    sid = _hook_session_id()
+    ctx = _HOOK_SESSIONS.get(sid)
+    if ctx is None:
+        from . import Mnemosyne
+        ctx = Mnemosyne().session(session_id=sid).__enter__()
+        _HOOK_SESSIONS[sid] = ctx
+
+    content = _sys.stdin.read() if not _sys.stdin.isatty() else ""
+    if content.strip():
+        try:
+            ctx.observe_turn(content=content)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+@hook_app.command("session-end")
+@_handle_errors
+def hook_session_end():
+    """Drain α + finalize. Hooked from Claude Code's SessionEnd event."""
+    sid = _hook_session_id()
+    ctx = _HOOK_SESSIONS.pop(sid, None)
+    if ctx is None:
+        from . import Mnemosyne
+        ctx = Mnemosyne().session(session_id=sid).__enter__()
+    try:
+        ctx.__exit__(None, None, None)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ─── write ──────────────────────────────────────────────────────────────
 
 
