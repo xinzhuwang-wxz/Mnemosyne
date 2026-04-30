@@ -57,7 +57,6 @@ def should_distill(
     return False
 
 
-from pathlib import Path
 import frontmatter
 
 from . import index_cap, layers
