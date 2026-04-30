@@ -160,6 +160,101 @@ def setup_claude_code(
     console.print(f"  Settings file: {_cch.settings_path()}")
 
 
+# ─── doctor ─────────────────────────────────────────────────────────────
+
+
+@app.command(name="doctor")
+@_handle_errors
+def doctor(json_output: bool = typer.Option(False, "--json", "-j")):
+    """Diagnostic dump for v2.0 — version, migration, locks, events, tasks, hooks."""
+    from . import __version__, paths as _paths, layers as _layers
+    from . import scheduler as _scheduler, _claude_code_hooks as _cch
+    import json as _json
+
+    import os as _os
+    _prev_inline = _os.environ.get("MNEMOSYNE_SCHEDULER_INLINE")
+    _os.environ["MNEMOSYNE_SCHEDULER_INLINE"] = "0"
+    try:
+        from . import Mnemosyne
+        Mnemosyne()  # tick disabled
+    finally:
+        if _prev_inline is None:
+            _os.environ.pop("MNEMOSYNE_SCHEDULER_INLINE", None)
+        else:
+            _os.environ["MNEMOSYNE_SCHEDULER_INLINE"] = _prev_inline
+    _scheduler.register_defaults()  # idempotent; explicit registration after tick suppression
+
+    marker = _paths.migration_marker()
+    if marker.exists():
+        try:
+            mig = _json.loads(marker.read_text())
+        except (OSError, _json.JSONDecodeError):
+            mig = {"status": "unreadable"}
+    else:
+        mig = {"status": "not_migrated"}
+
+    lock_files = []
+    if _layers.locks_dir().is_dir():
+        lock_files = sorted(p.name for p in _layers.locks_dir().glob("*.lock"))
+
+    events_path = _paths.events_path()
+    last_events = []
+    if events_path.exists():
+        try:
+            lines = events_path.read_text().strip().splitlines()
+            last_events = [_json.loads(l) for l in lines[-10:] if l.strip()]
+        except (OSError, _json.JSONDecodeError):
+            pass
+
+    registered = sorted(_scheduler._REGISTRY.keys())
+
+    cc_status: dict = {}
+    settings_path = _cch.settings_path()
+    if settings_path.exists():
+        try:
+            settings = _json.loads(settings_path.read_text())
+            for event in ("SessionStart", "Stop", "SessionEnd"):
+                managed = [h for h in settings.get("hooks", {}).get(event, [])
+                          if isinstance(h, dict) and h.get("_managed_by") == "mnemosyne"]
+                cc_status[event] = len(managed)
+        except (OSError, _json.JSONDecodeError):
+            cc_status = {"error": "settings.json unreadable"}
+    else:
+        cc_status = {"installed": False}
+
+    report = {
+        "version": __version__,
+        "config_file": str(_paths.config_file()),
+        "migration": mig,
+        "locks_present": lock_files,
+        "last_events": last_events,
+        "registered_tasks": registered,
+        "claude_code_hooks": cc_status,
+    }
+
+    if json_output:
+        print(_json.dumps(report, indent=2, default=str))
+        return
+
+    console.print(f"[bold]Mnemosyne[/bold]  version {__version__}  (config: {report['config_file']})")
+    console.print()
+    console.print(f"[cyan]Migration:[/cyan] {mig.get('status', 'unknown')}")
+    if mig.get("slug"):
+        console.print(f"  slug: {mig['slug']}")
+    console.print()
+    console.print(f"[cyan]Locks present:[/cyan] {lock_files or '(none)'}")
+    console.print()
+    console.print(f"[cyan]Registered scheduled tasks:[/cyan] {registered}")
+    console.print()
+    console.print("[cyan]Claude Code hooks:[/cyan]")
+    for k, v in cc_status.items():
+        console.print(f"  {k}: {v}")
+    console.print()
+    console.print("[cyan]Last 10 events:[/cyan]")
+    for ev in last_events:
+        console.print(f"  {ev.get('ts', '?')}  {ev.get('kind', '?')}")
+
+
 # ─── write ──────────────────────────────────────────────────────────────
 
 
