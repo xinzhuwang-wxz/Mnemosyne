@@ -32,6 +32,10 @@ def events_path() -> Path:
     return root() / ".events.jsonl"
 
 
+def migration_marker() -> Path:
+    return root() / ".migrated_v1"
+
+
 def ensure_dirs() -> None:
     for d in (root(), memory_dir()):
         d.mkdir(parents=True, exist_ok=True)
