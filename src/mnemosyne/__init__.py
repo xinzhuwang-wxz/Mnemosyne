@@ -355,6 +355,139 @@ class Mnemosyne:
         candidates.sort(key=lambda x: x[0], reverse=True)
         return [hit for _, hit in candidates[:top_k]]
 
+    # ── Remember (v2 fast-path write) ──────────────────────────────────
+
+    def remember(self, content: str, *, layer: str = "auto",
+                 tags: list[str] | None = None,
+                 confidence: float = 1.0) -> str | None:
+        """Fast-path memory write. Skips alpha distillation; passes through gates.
+
+        layer="auto" heuristic: phrases starting with first-person preference
+        verbs ("我习惯/我喜欢/我用/不要" etc., or English equivalents) -> user;
+        otherwise -> project (current cwd's slug).
+
+        Filename rules (driven by v1 `validate_prefix`):
+          layer="project"  -> `topic-remembered.md`  (under projects/<slug>/memory/,
+                              indexed via existing FTS pipeline)
+          layer="user"     -> `user-remembered.md`   (under user/, NOT FTS-indexed
+                              in Plan A; user-layer FTS extension is v2.0-alpha)
+
+        Returns the entry id on success, None if any gate blocked the write.
+        """
+        from . import events as _events, permissions as _perm, secrets as _secrets, slug as _slug
+
+        actual_layer = layer
+        if layer == "auto":
+            actual_layer = self._auto_layer_for(content)
+
+        if actual_layer == "user":
+            target_name = "user-remembered.md"
+            slug_for = None
+        elif actual_layer == "project":
+            target_name = "topic-remembered.md"
+            slug_for = _slug.project_slug()
+        else:
+            _events.emit("remember_unsupported_layer", layer=actual_layer)
+            return None
+
+        # Gate 1: permissions
+        d = _perm.allow_write(actual_layer, target_name, "remember", slug=slug_for)
+        if not d.allowed:
+            _events.emit("remember_permission_blocked", layer=actual_layer, reason=d.reason)
+            return None
+
+        # Gate 2: secrets
+        if self.config.secrets.enabled:
+            matches = _secrets.scan(content)
+            if matches:
+                _events.emit("remember_secret_blocked",
+                            layer=actual_layer, rule_id=matches[0].rule_id)
+                return None
+
+        # Gate 3: confidence — remember is always 1.0; trivially passes.
+        # (Kept for symmetry with alpha/beta plans.)
+
+        # -- Project layer: route through v1 entries pipeline -> free FTS --
+        if actual_layer == "project":
+            from .store import entries as _entries, fts as _fts, files as _files
+
+            target_path = _files.memory_path(target_name)  # uses redirected memory_dir()
+            conn = _fts.connect()
+            try:
+                if not target_path.exists():
+                    _entries.create_file(
+                        conn,
+                        name=target_name,
+                        description="Remembered notes (mnemosyne.remember fast path)",
+                        tags=tags or [],
+                    )
+                eid = _entries.append_entry(
+                    conn,
+                    name=target_name,
+                    content=content,
+                    tags=tags or [],
+                    source="remember",
+                    confidence=confidence,
+                    soft_limit_tokens=self.config.store.soft_limit_tokens,
+                )
+            finally:
+                conn.close()
+            _events.emit("remember_committed",
+                        layer="project", entry_id=eid, slug=slug_for or "")
+            return eid
+
+        # -- User layer: inline write (lives outside paths.memory_dir, so
+        #    can't go through entries.append_entry). NOT FTS-indexed in Plan A. --
+        from . import layers as _layers
+        from .store import files as _files, entries as _entries
+        from datetime import datetime, timezone
+        import frontmatter as _fm
+
+        target_path = _layers.user_dir() / target_name
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+
+        if not target_path.exists():
+            fm = _files.default_frontmatter(
+                description="Remembered user-level notes (mnemosyne.remember fast path)",
+                tags=tags or [],
+            )
+            _files.write_file(target_path, fm, body="")
+
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+        eid = _entries.make_id(ts)
+        heading = _files.render_heading(
+            timestamp=ts, entry_id=eid,
+            tags=tags or [], source="remember", confidence=confidence,
+        )
+        post = _fm.load(target_path)
+        body = content.strip()
+        new_block = f"\n\n{heading}\n{body}\n" if post.content.strip() else f"{heading}\n{body}\n"
+        post.content = (post.content.rstrip() + new_block) if post.content else new_block
+        post.metadata["entry_count"] = int(post.metadata.get("entry_count", 0)) + 1
+        post.metadata["updated"] = _files.today()
+        _files.atomic_write_text(target_path, _fm.dumps(post) + "\n")
+
+        _events.emit("remember_committed",
+                    layer="user", entry_id=eid, slug="",
+                    fts_indexed=False)  # signal Plan A scope
+        return eid
+
+    @staticmethod
+    def _auto_layer_for(content: str) -> str:
+        """Layer heuristic for layer='auto'. Project-default; user when first-
+        person preference markers present."""
+        import re
+        markers = [
+            r"^我(?:喜欢|习惯|用|不用|偏好|讨厌)",
+            r"^I (?:prefer|like|always|never)\b",
+            r"^(?:Don'?t|Never|Stop)\s",
+            r"^不要",
+        ]
+        for m in markers:
+            if re.search(m, content.strip(), re.IGNORECASE | re.MULTILINE):
+                return "user"
+        return "project"
+
     # ── Management ─────────────────────────────────────────────────────
 
     def rebuild_index(self) -> tuple[int, int]:
