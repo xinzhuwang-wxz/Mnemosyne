@@ -58,16 +58,11 @@ compact = ["litellm>=1.0"]
 all = ["mnemosyne[mcp,vector-st,extractor,compact]"]
 dev = ["pytest>=8.0", "ruff>=0.6", "pyright>=1.1"]
 
-# NOTE: Replace <your-github-username> with the published org/user before
-# uploading to PyPI. PyPI rejects unresolvable URLs at upload time, which
-# is intentional — these placeholders fail loudly rather than silently
-# shipping broken links.
 [project.urls]
-Homepage = "https://github.com/<your-github-username>/mnemosyne"
-Repository = "https://github.com/<your-github-username>/mnemosyne"
-Documentation = "https://<your-github-username>.github.io/mnemosyne"
-Issues = "https://github.com/<your-github-username>/mnemosyne/issues"
-Changelog = "https://github.com/<your-github-username>/mnemosyne/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/xinzhuwang-wxz/Mnemosyne"
+Repository = "https://github.com/xinzhuwang-wxz/Mnemosyne"
+Issues = "https://github.com/xinzhuwang-wxz/Mnemosyne/issues"
+Changelog = "https://github.com/xinzhuwang-wxz/Mnemosyne/blob/main/CHANGELOG.md"
 
 [project.scripts]
 mnemosyne = "mnemosyne.cli:app"

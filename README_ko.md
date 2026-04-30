@@ -1,0 +1,223 @@
+<div align="center">
+
+# Mnemosyne
+
+**Agent-native cognitive infrastructure**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-green.svg)](https://python.org)
+[![Status: v1.0.0rc1](https://img.shields.io/badge/Status-v1.0.0rc1-orange.svg)](#)
+
+[English](README.md) · [中文](README_zh.md) · [한국어](README_ko.md)
+
+</div>
+
+---
+
+## Mnemosyne 란
+
+agent가 지난 몇 개월간 나눈 대화, 내린 결정, 쌓인 선호도를 진정으로 "기억"하게 하는 일에 아직 표준 답이 없다.
+
+agent가 더 오래되고, 더 깊이 있는 작업을 맡게 되면서(며칠에 걸친 프로젝트, 여러 세션에 걸친 보조, 당신의 업무 방식과 깊게 맞춰진 파트너), "메모리 = 디버깅 불가능한 블랙박스"는 천장이 되어버린다.
+
+Mnemosyne의 접근 방식은 이렇다: "agent의 메모리"를 **기반 시설**로 설계하자 — git, SQLite, 컴파일러처럼 단단한 기초처럼. 어떤 제품의 "메모리 기능"이 아니라, 모든 agent가 연결할 수 있고, 제어할 수 있고, 오류 시 정확하게 진단받을 수 있는 기층이다.
+
+이것이 바로 **agent-native cognitive infrastructure**다 — 메모리는 더 이상 블랙박스 속의 신비로운 상태가 아니라, agent와 당신이 공유하는, 읽을 수 있고 수정할 수 있고 감사할 수 있는 인지적 기초다.
+
+---
+
+## 왜 Mnemosyne 인가
+
+메모리를 "기반 시설"의 자격이 있도록 하려면, 먼저 기반 시설과 기능의 차이를 분명히 해야 한다. 기능은 구현 세부사항을 숨길 수 있고, 플랫폼과 묶일 수 있으며, "어차피 작동하면 된다"일 수 있다. 기반 시설은 다르다 — 검사받을 수 있어야 하고, 교체할 수 있어야 하고, 감사받을 수 있어야 하고, 옮겨질 수 있어야 한다. 다음 세 가지 설계 선택이 Mnemosyne의 "기반 시설" 성질을 결정한다.
+
+### 🧬 메모리는 소스 코드
+
+대부분의 메모리 시스템은 메모리를 데이터베이스에 숨긴다 — 볼 수 없고, 바꿀 수 없고, 되돌릴 수 없다. Mnemosyne은 반대다: **메모리는 소스 코드다**.
+
+각 메모리는 Markdown 파일이며, 7개의 통일된 접두사를 따른다(`user-` / `project-` / `tool-` / `topic-` / `person-` / `org-` / `event-`). 매번 쓰기, 업데이트, 병합은 하나의 git commit이고, 커밋 메시지는 규범화된 접두사를 사용한다. 당신과 agent는 같은 소스를 공유한다 — 당신은 `.md` 파일을 직접 열어 수정할 수 있고, agent는 다음번 읽을 때 그것을 본다. agent가 쓴 내용은 당신이 `git diff`로 검토할 수 있다. 분기, 되돌리기, 병합 같은 공학 실제는 모두 기본으로 사용 가능하다.
+
+메모리는 이제 블랙박스가 아니라, 당신이 완전히 제어하는 코드 저장소다. **이것이 기반 시설의 첫 번째 기준이다: 읽을 수 있고, 수정할 수 있고, 감사할 수 있다.**
+
+### 🔬 덮어쓰기 대신 Supersede
+
+대부분의 메모리 시스템은 업데이트와 함께 덮어쓴다: 오늘 agent에게 "나는 송유기를 좋아해"라고 말하면, 어제 말한 "나는 XXX를 좋아해"를 금방 잊는다. Mnemosyne은 다르다 — 새 메모리와 옛 메모리를 **연결한다**.
+
+옛 버전은 사라지지 않으며, 취소선 형식으로 원본 파일에 남아 있고, 포인터를 통해 후속자를 가리킨다. 언제든지 "이 메모리는 오늘날까지 어떻게 진화했을까?"를 물을 수 있다 — 시스템은 교체 체인을 따라 최초 쓰기까지 재생하며, 모든 단계에 시간, 출처, 신뢰도가 있다.
+
+이 단순해 보이는 설계는 한 가지 핵심 능력을 가져온다: **agent가 틀렸을 때, "모델이 헛소리한 것"과 "메모리가 정말 그렇게 기록된 것"을 구분할 수 있다.** 후자는 어느 쓰기, 언제, 어디서 나왔는지 정확하게 정위할 수 있다. **이것이 기반 시설의 두 번째 기준이다: 히스토리 보존, 디버깅 가능.**
+
+### 🌗 소스는 Markdown, 파생 레이어는 재구축 가능
+
+저장소를 새 기계로 clone하고 재구축 명령을 한 번 실행하면 — SQLite 인덱스, 벡터 캐시, 계층 캐시가 초 단위로 재생성된다. 이유는 간단하다: **이것들은 모두 git에 없다**.
+
+많은 메모리 시스템은 데이터베이스를 권위로 삼고, 파일을 내보내는 것은 부산물일 뿐이다. Mnemosyne은 반대다: Markdown이 권위이고, 모든 파생 레이어는 일회용이고, 버릴 수 있으며, 재구축할 수 있다. 일관성 검사 명령은 이 불변식을 강하게 검증한다 — 파생 레이어와 소스가 불일치할 때, 문제는 항상 파생 레이어에 있다.
+
+이점은 분명하다: 이사, 백업, 협업, 감사 — 당신은 그 `.md` 파일만 챙기면 된다. 데이터베이스 내보내기/가져오기의 번거로움이 없고, 여러 기계 간 형식 불일치의 위험이 없고, 인덱스 손상으로 메모리를 잃을 가능성이 없다. **이것이 기반 시설의 세 번째 기준이다: 재구축 가능, 이식 가능, 플랫폼에 종속되지 않음.**
+
+---
+
+## 핵심 기술과 혁신
+
+세 가지 "구현" 선택이 Mnemosyne을 기반 시설로 만든다. 다음 세 가지 능력은 그것을 **실제로 좋은** 기반 시설로 만든다 — 단지 것들을 저장할 뿐인 파일 캐비닛이 아니라, agent가 진정으로 사용할 수 있는 인지적 기초.
+
+### 적응형 검색 — agent가 "한 번 더 생각할" 시점을 스스로 결정
+
+고정된 검색 전략은 추측이다: BM25는 짧은 키워드에 친화적이고, 벡터 검색은 의미론적으로 모호한 쿼리에 친화적이며, 시간순 정렬은 "최근 뭐 있었어?"에 친화적이다 — 하지만 사용자의 쿼리는 모두 같은 종류가 아니다.
+
+Mnemosyne의 기본 검색기는 먼저 쿼리의 형태에 따라 초기 전략을 선택하고, 한 번 실행한 뒤, **결과를 진단한다**:
+
+- 결과가 하나도 없다? 필터 조건이 너무 엄격할 수 있으니, 완화해서 재시도
+- 결과가 너무 적다(3개 미만)? 관계 그래프로 한 칸 더 가서 인접한 관련 항목을 가져온다
+- 상위 몇 개의 점수가 뭉쳐 있어서 누가 가장 관련 있는지 구분 안 된다? LLM을 심판으로 써서 상위 몇 개를 재정렬한다
+- 결과가 건강해 보인다? 바로 반환한다
+
+모든 업그레이드는 완전히 기록된다 — 호출 측은 결과뿐 아니라 "이번 검색이 무슨 결정 경로를 따랐는지"도 본다. 검색은 이제 블랙박스가 아니라 감사 가능한 과정이다.
+
+이것의 의미는: **agent 자신이 검색 품질이 안 좋을 때 서로 다른 전략을 능동적으로 재시도할 능력을 가진다** — 그 책임을 상위 호출 측에 넘기지 않는다. 기반 시설 수준의 검색은 컴파일러가 최적화 수준을 결정하듯이 적응형이어야 한다 — 모든 사용자가 검색 전문가가 되기를 요구하는 게 아니라.
+
+### 어떤 신호든 메모리가 될 수 있다 — 하나의 프로토콜로 모든 소스 연결
+
+메모리는 사람이 수동으로 쓴 것만 와야 하는 게 아니다. 화면에 뭐가 보이는지, 터미널에서 뭐가 실행되는지, agent 자신이 뭘 했는지 — 이것들은 모두 오래 기억할 가치가 있는 신호다. 하지만 신호 출처마다 새로 시작하면: 캡처, 중복 제거, 템플릿화, 쓰기 — 바퀴를 계속 다시 만든다.
+
+Mnemosyne은 최소 프로토콜을 제시한다: 신호 출처는 "Observation"(하나의 구조화된 관찰)을 생성할 책임만 진다. 남은 것 — 소스 간 중복 제거, 소스별 콘텐츠 렌더링, 대상 파일 파싱, 주 파이프라인에 쓰기, 인덱싱, 관계 그래프 유지 — 은 통일된 Sink + Daemon이 처리한다.
+
+결과는: **새 신호 출처를 쓰는 것은 단 30줄의 코드만 필요하다**. 화면 캡처, 채팅 추출, 이메일 크롤러, 메트릭 스트림 — 모두 같은 파이프라인으로 흘러가, 같은 중복 제거, 검색, 히스토리 추적을 누린다.
+
+> 화면 캡처 부분은 OpenChronicle의 어깨를 빌렸다 — macOS의 접근성 트리 캡처가 매우 성숙하고, 우리의 형제 패키지 `mnemosyne-source-mac`이 그들의 Swift 바이너리를 직접 포함했다. **차이점은**: OpenChronicle은 화면 신호를 자신의 독립적인 인덱스와 도구 안에 가두었다. Mnemosyne은 화면을 수많은 신호 출처 중 하나로 본다. 모든 신호는 같은 파이프라인을 통과하고, 같은 검색과 취증 능력을 누린다.
+
+**기본 프라이버시**: 화면 캡처 바이트는 꺼져 있다 — 기본적으로 구조화된 접근성 텍스트 스트림만 흘러간다. 이 기본값은 4곳에서 명시되어 있어, "사용자가 껐다고 생각했지만 사실 켜져 있다"는 실패 양식을 피한다.
+
+### 포렌식 수준의 히스토리 — agent가 틀렸을 때, 왜 그런지 찾아낸다
+
+대부분의 메모리 시스템은 agent가 틀렸을 때, 당신은 LLM 환각을 탓할 수밖에 없다. Mnemosyne은 당신에게 세 가지 디버깅 관점을 준다:
+
+**한 메모리의 출처 체인을 추적한다.** 쿼리를 주면, 시스템이 현재 가장 관련 있는 메모리를 찾고, 교체 체인을 따라 최초 쓰기까지 재생한다 — 모든 단계에 시간, 출처, 신뢰도가 있다. 당신은 금방 알 수 있다: "이것은 agent가 지난주 화면 캡처에서 추출한 것이고, 그 이후 아무도 안 바꿨다" 혹은 "이 항목은 이미 세 번 업데이트로 덮어씌워졌고, 원본은 반대였다".
+
+**임의 시점의 상태로 돌아간다.** git 히스토리를 통해, 시스템은 과거의 어떤 시점이든 전체 메모리 저장소를 정확하게 재구축할 수 있다 — "당시 대충 이랬던 것 같다"가 아니라, 바이트 정확한 스냅샷이다.
+
+**파생 관계를 따라 생성 과정을 재생한다.** 한 메모리는 다른 메모리의 파생, 참조 또는 후속일 수 있다. entry id를 주면, 시스템은 이런 관계를 따라 순회하고, 그것의 전체 "혈통"을 재생한다.
+
+**이 세 관점의 공동 가치**: agent가 구식이거나 잘못된 답을 줄 때, 당신은 더 이상 "어디서 들었을까" 추측하는 게 아니라, 구체적인 쓰기 연산, 출처, 시점으로 바로 정위한다. 메모리 저장소는 더 이상 틀린 답에는 LLM을 때릴 수밖에 없는 블랙박스가 아니다 — 코드 저장소처럼 디버깅 가능하고 감사 가능하다.
+
+---
+
+## 빠른 시작
+
+### 옵션 1: 수동 설정
+
+```bash
+git clone https://github.com/xinzhuwang-wxz/Mnemosyne.git
+cd Mnemosyne
+
+# 제로 설정(TF-IDF + BM25, API key 불필요)
+pip install -e .
+
+# 추천(벡터 검색 + LLM 추출 + MCP)
+pip install -e ".[all]"
+
+# 자동으로 ~/.mnemosyne/ + git 저장소 + SQLite 생성
+mnemosyne status
+
+# 첫 번째 메모리 쓰기
+mnemosyne write --path "user-preferences.md" \
+                --content "사용자는 간결한 답변을 선호함" \
+                --description "커뮤니케이션 선호"
+
+# 검색
+mnemosyne search "간결"
+```
+
+### 옵션 2: Claude Code 원클릭 실행
+
+아래 텍스트를 [Claude Code](https://claude.ai/claude-code)에 직접 붙여넣으세요:
+
+```
+Clone https://github.com/xinzhuwang-wxz/Mnemosyne, install it, and register
+mnemosyne-mcp as an MCP server in my Claude Desktop config. Then walk me through
+using it to remember decisions we make in this conversation.
+```
+
+Claude Code가 자동으로 clone, 설치, MCP 설정을 하고, 대화 내에서 메모리 도구를 호출하는 방법을 시연한다.
+
+### 옵션 3: 당신이 Agent라면
+
+저장소를 작업 디렉터리로 clone하고, `pip install -e .`를 실행한 뒤, `mnemosyne-mcp`를 MCP server로 등록하거나, Python SDK로 직접 연결하라. 제대로 연결하면, 메모리는 당신의 인지 루프의 일부가 된다 — 세션을 시작할 때 bootstrap을 한 번 호출해서 컨텍스트를 얻고, 기억할 가치 있는 결정이 나오면 기록하고, 의심스러운 답변을 내기 전에 한 번 why를 해서 출처를 추적한다 — 이것들은 모두 사용자의 입 열기를 기다릴 필요가 없다.
+
+**저장소 주소:** `https://github.com/xinzhuwang-wxz/Mnemosyne`
+
+---
+
+## 아키텍처 개요
+
+```
+~/.mnemosyne/
+  config.toml                ← 설정(모델, 전략, 신호 출처)
+  index.db                   ← SQLite + FTS5(파생 레이어; git에 없음)
+  .git/                      ← 자동 초기화
+  .relations.json            ← 관계 그래프(git에 있음)
+  memory/
+    .index.md                ← 200줄 상한 목록 인덱스(agent 필독)
+    user-*.md                ← 7 접두사 평면 네임스페이스
+    project-*.md / tool-*.md / topic-*.md / person-*.md / org-*.md
+    event-YYYY-MM-DD.md      ← 일일 요약(혼합 출처)
+    .tiers/                  ← 요약 캐시(파생 레이어; git에 없음)
+  sources/<name>/raw/        ← 신호 출처 전용 원본 아카이브(git에 없음)
+```
+
+몇 가지 핵심 불변식:
+
+- git에 들어가는 것은 모두 Markdown 텍스트, 바이너리와 데이터베이스 없음
+- 모든 SQLite / 캐시 / 인덱스는 Markdown에서 초 단위로 재구축 가능
+- 파일 쓰기는 원자적(`os.replace`), 중간 쓰기 상태는 절대 나타나지 않음
+- 신호 출처의 전용 원본 데이터(가능할 수 있는 화면 캡처 바이트 포함)는 git에 들어가지 않음
+
+완전성은 한 명령으로 검증할 수 있다: `mnemosyne fsck`는 5가지 일관성 검사를 실행하고, 모든 불일치는 즉시 경고하고 복구 제안을 준다.
+
+---
+
+## CLI
+
+```
+write read list status                       (CRUD)
+search [--strategy auto|bm25|hybrid|recent]
+       [--source-filter X] [--max-tokens N] [--expand-relations N]
+fsck export reindex                          (저장소 불변식)
+diff commit log                              (git 래퍼)
+bootstrap expand                             (token 예산 컨텍스트)
+why as-of relate                             (취증 + 관계)
+extract compact warm-tiers                   (지능: 추출 / 압축 / 캐시 예열)
+sources list|health|start|stop               (신호 출처)
+screen --watch                               (macOS 화면 캡처; 형제 패키지)
+migrate from-openchronicle PATH              (OC 저장소 이주)
+migrate from-hermes PATH                     (Hermes 저장소 이주)
+eval                                         (검색 기준)
+```
+
+전체 참조: `mnemosyne <cmd> --help`.
+
+---
+
+## MCP — 모든 도구 호출 가능한 Agent와 연결
+
+```bash
+mnemosyne-mcp                                # stdio(기본, Claude Desktop / Cursor 용)
+mnemosyne-mcp --transport streamable-http    # HTTP(원격 agent 용)
+```
+
+8가지 도구: `list_memories`, `read_memory`, `search`, `recent_activity`, `get_context`, `write_memory`, `supersede_memory`, `why`.
+
+---
+
+## 기술 스택
+
+- **저장소**: Markdown 파일 + SQLite + **FTS5 BM25** 전문 인덱스(`source` / `confidence` / `superseded` 열 확장 포함)
+- **검색**: FTS5 BM25 + TF-IDF 벡터(기본 로컬, API key 없음) / sentence-transformers / OpenAI embeddings(플러그인 가능) + 열도 점수(sigmoid × 신근도) + 선택적 LLM 심판(적응형 라우팅의 "상위 몇 개 분리 안 됨" 업그레이드 경로)
+- **LLM 연결**: litellm(모델 무관 — Anthropic / OpenAI / DeepSeek / Ollama / 모든 litellm 호환 제공자)
+- **버전 관리**: 네이티브 git, commit prefix 강제 규범화(`memory: add` / `supersede` / `compact` / `source` / `batch`)
+- **프로토콜**: MCP(Model Context Protocol, Anthropic)
+
+---
+
+## License
+
+MIT. [LICENSE](LICENSE) 참조.

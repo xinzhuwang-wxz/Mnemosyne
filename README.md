@@ -1,337 +1,220 @@
+<div align="center">
+
 # Mnemosyne
 
-> Agent-native, local-first memory infrastructure. Markdown is canonical,
-> SQLite is derived, and every retrieval decision is debuggable.
+**Agent-native cognitive infrastructure**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-green.svg)](https://python.org)
+[![Status: v1.0.0rc1](https://img.shields.io/badge/Status-v1.0.0rc1-orange.svg)](#)
 
 [English](README.md) · [中文](README_zh.md) · [한국어](README_ko.md)
 
-**Status**: v1.0.0rc1 — public release candidate.
-
-```bash
-pip install mnemosyne
-mnemosyne write --path "user-preferences.md" \
-                --content "I prefer concise answers." \
-                --description "Communication preferences"
-mnemosyne search "concise"
-```
-
-That's the 30-second version. Everything else in this README explains
-why the architecture is shaped the way it is and how to plug it into
-your agent.
+</div>
 
 ---
 
-## What it is (and isn't)
+## What is Mnemosyne
 
-Mnemosyne is the substrate any agent uses for persistent memory:
+Making agents truly "remember" conversations, decisions, and preferences accumulated over months is a problem without a standard solution today.
 
-- 🧬 **Memory-as-source-code** — markdown + git, agent and human share artifacts.
-- 🔬 **Supersede over overwrite** — every change preserves history; `m.history.why(query)` walks the chain.
-- 🌗 **Plain text is canonical** — SQLite is derived; `m.fsck()` enforces the contract; `m.reindex(from_markdown=True)` rebuilds in seconds.
-- 🪞 **Index is contract** — `.index.md` is a 200-line table of contents the agent reads on every turn; `m.context.bootstrap(budget_tokens=N)` packs it into your prompt.
-- 🧠 **Token cost is first-class** — `m.search(..., max_tokens=1500)` returns tier-fitted (L0/L1/L2) results within budget.
-- 🔌 **Source-agnostic** — one `Source` protocol; chat extraction, log tails, screen capture all flow through the same pipeline as manual writes.
+As agents take on increasingly long-term, increasingly deep tasks—multi-day projects, cross-session assistants, partners deeply coupled to your work style—the constraint that "memory = opaque black box" hits a ceiling. You need visibility. You need control.
 
-It is **not**:
+Mnemosyne's approach: treat agent memory as **infrastructure** rather than a feature—like git, like SQLite, like a compiler's foundation. It's not a "memory feature" inside some product. It's a lower layer that any agent can plug into, take control of, and debug with precision when something goes wrong.
 
-- A vector database. (FTS5 + TF-IDF + hotness; pluggable embeddings.)
-- A hosted service. (Local-first, no telemetry, no auto-uploads.)
-- A framework. (Library + CLI + MCP server. You compose, not extend.)
-- An agent runtime. (It's the memory layer the runtime calls.)
+This is what **agent-native cognitive infrastructure** means—memory is no longer a mysterious state hidden in a black box, but a cognitive foundation that you and your agent share, read, modify, and audit together.
 
 ---
 
-## 60-second quickstart
+## Why Mnemosyne
+
+To deserve the label "infrastructure," the difference between infrastructure and features must be clear. Features can hide implementation details, bind to platforms, trade off with "it works, so never mind." Infrastructure cannot—it must survive inspection, replacement, audit, and migration. Three design choices determine Mnemosyne's "infrastructure" quality.
+
+### 🧬 Memory as Source Code
+
+Most memory systems hide memories in a database—you can't see them, can't change them, can't revert them. Mnemosyne inverts this: **memory is source code**.
+
+Each memory is a Markdown file, following seven uniform prefixes (`user-` / `project-` / `tool-` / `topic-` / `person-` / `org-` / `event-`). Every write, update, and merge is a git commit with a normalized prefix in the message. You and your agent share the same source—you can edit `.md` files directly, and the agent sees it next time it reads; agent writes are reviewed with `git diff`; branching, reverting, merging—all standard engineering practices come built-in.
+
+Memory is no longer a black box. It's a codebase you fully control. **This is the first standard for infrastructure: readable, modifiable, auditable.**
+
+### 🔬 Supersede Rather Than Overwrite
+
+Most memory systems update by overwriting: you tell an agent today "I like Taylor Swift," and it immediately forgets what it recorded yesterday about "I like XXX." Mnemosyne doesn't work that way—it **links old and new memories together**.
+
+Old versions don't disappear. They remain in the file with strikethrough formatting, and a pointer connects them to their successor. At any moment you can ask: "How did this memory evolve to here?"—the system replays the entire replacement chain back to the original write, each hop timestamped with source and confidence.
+
+This seemingly small design choice unlocks a critical ability: **when an agent gets the answer wrong, you can distinguish "the model is hallucinating" from "the memory was recorded that way."** The latter pinpoints exactly which write, when, and from where. **This is the second standard for infrastructure: history preserved, debuggable.**
+
+### 🌗 Source is Markdown, Derived Layers Rebuild Instantly
+
+Clone the repository to a new machine, run one rebuild command—SQLite indexes, vector caches, tier caches spring to life in seconds. The reason is simple: **none of these belong in git**.
+
+Many memory systems treat the database as authoritative, exporting files as an afterthought. Mnemosyne reverses it: Markdown is the authority, all derived layers are disposable, discardable, and rebuildable. A consistency-check command enforces this invariant—when derived layers diverge from source, the problem is always in the derived layer.
+
+The payoff is substantial: moving machines, backing up, collaborating, auditing—you only need to carry those `.md` files. No database export/import hassles, no cross-machine format incompatibilities, no risk of losing memory because an index is corrupted. **This is the third standard for infrastructure: rebuildable, portable, not platform-locked.**
+
+---
+
+## Core Technology and Innovation
+
+Three principles of visibility turn Mnemosyne into infrastructure. Three capabilities below make it a **usable** infrastructure—not just a filing cabinet for storage, but a cognitive foundation agents can genuinely work with.
+
+### Adaptive Retrieval—Agents Decide When to Think Again
+
+Fixed retrieval strategies are guesses: BM25 favors short keywords, vector search favors semantic ambiguity, time-sort favors "what happened recently"—but queries aren't all the same type.
+
+Mnemosyne's default retriever picks an initial strategy based on query shape, executes it, then **diagnoses the results**:
+
+- Zero results? Filter may be too strict, relax and retry.
+- Few results (fewer than 3)? Walk one edge along the relationship graph, bring adjacent entries.
+- Top scores bunched together, unclear which is most relevant? Let an LLM judge and rerank the top few.
+- Results look healthy? Return them.
+
+Every escalation is fully recorded—callers see not just results, but "what decision path did this retrieval take." Retrieval stops being a black box and becomes an auditable process.
+
+The significance: **agents gain the agency to retry different strategies when retrieval quality is poor**, rather than dumping that responsibility on the caller. Infrastructure-grade retrieval should be as adaptive as a compiler choosing optimization levels—not requiring every user to become a search expert.
+
+### Any Signal Can Become Memory—One Protocol Connects All Sources
+
+Memory shouldn't flow only from human hands. What's on screen, what runs in the terminal, what an agent does itself—these are all signals worth remembering long-term. But adding each new source means rewriting the whole pipeline: capture, dedup, template, write—reinventing wheels.
+
+Mnemosyne proposes a minimal protocol: signal sources produce an "Observation" (one structured record). The rest—cross-source dedup, per-source rendering, target file parsing, main pipeline writes, indexing, relationship-graph maintenance—a unified Sink and Daemon handle.
+
+Result: **writing a new signal source takes 30 lines of code**. Screen capture, chat extraction, email crawling, metrics streams—all flow into one pipeline, all enjoy the same dedup, retrieval, and historical replay.
+
+> For screen capture we stand on OpenChronicle's shoulders—its macOS accessibility-tree capture is mature, and our sibling package `mnemosyne-source-mac` directly vendors its Swift binary. **The difference**: OpenChronicle keeps the screen signal in its own dedicated index and tools; Mnemosyne treats screen as one of many signal sources, all flowing through the same pipeline and benefiting from the same retrieval and forensics.
+
+**Privacy by default**: screenshot bytes are off—only structured accessibility text flows in by default. This default is stated explicitly at four points, avoiding the failure mode of "user thought they turned it off but it was running."
+
+### Forensics-Grade History—When an Agent Gets It Wrong, Find Out Why
+
+Most memory systems leave you guessing when an agent answers wrong. Mnemosyne gives you three debugging angles:
+
+**Trace a memory back to its source.** Given a query, the system finds the current most-relevant memory, then replays the replacement chain all the way to the original write—each hop timestamped with source and confidence. You immediately see: "This was extracted from a screen capture by the agent last week, never changed since" or "This entry has been overwritten three times, the original version said the opposite."
+
+**Rewind to any point in time.** Through git history, the system precisely reconstructs the entire memory library at any past moment—not "I roughly remember it that way," but byte-for-byte accurate snapshots.
+
+**Traverse the lineage tree.** One memory can be derived from, reference, or supersede another. Given an entry ID, the system traverses these edges and replays its entire "ancestry."
+
+**The common value of these three perspectives**: when an agent gives a stale or wrong answer, you're not guessing "where did it hear that," you're pinpointing the exact write operation, source, and timestamp. The memory library stops being an un-debuggable black box when something goes wrong—it's as auditable as a code repository.
+
+---
+
+## Quick Start
+
+### Method One: Manual Setup
 
 ```bash
-# Zero-config (TF-IDF + BM25, no API keys needed)
-pip install mnemosyne
+git clone https://github.com/xinzhuwang-wxz/Mnemosyne.git
+cd Mnemosyne
 
-# Recommended (sentence-transformers + LLM extraction + MCP)
-pip install "mnemosyne[all]"
+# Zero config (TF-IDF + BM25, no API key needed)
+pip install -e .
+
+# Recommended (vector retrieval + LLM extraction + MCP)
+pip install -e ".[all]"
 
 # Auto-creates ~/.mnemosyne/ + git repo + SQLite
 mnemosyne status
 
-# Write a memory
+# Write your first memory
 mnemosyne write --path "user-preferences.md" \
-                --content "User prefers tabs in TS, spaces in Python." \
-                --description "Editor preferences"
+                --content "User prefers concise replies" \
+                --description "Communication preferences"
 
-# Search (default strategy: agentic auto router)
-mnemosyne search "tabs"
-
-# Bootstrap prompt for an agent (token-budgeted)
-mnemosyne bootstrap --budget 2000
+# Search
+mnemosyne search "concise"
 ```
 
-Run `examples/quickstart.py` for the runnable Python version.
+### Method Two: Claude Code One-Click
+
+Paste this directly to [Claude Code](https://claude.ai/claude-code):
+
+```
+Clone https://github.com/xinzhuwang-wxz/Mnemosyne, install it, and register
+mnemosyne-mcp as an MCP server in my Claude Desktop config. Then walk me through
+using it to remember decisions we make in this conversation.
+```
+
+Claude Code will auto-clone, install, configure MCP, then show you how to call memory tools in conversation.
+
+### Method Three: If You're an Agent
+
+Clone to your work directory, `pip install -e .`, register `mnemosyne-mcp` as your MCP server, or import the Python SDK directly. Once wired, memory becomes part of your cognitive loop—call bootstrap once per session for context, write down decisions worth remembering, run a why-trace before giving suspicious answers—all without the user asking.
+
+**Repository URL:** `https://github.com/xinzhuwang-wxz/Mnemosyne`
 
 ---
 
-## Python SDK
-
-```python
-from mnemosyne import Mnemosyne
-
-m = Mnemosyne()  # auto-inits ~/.mnemosyne/, git repo, SQLite
-
-# CRUD — flat methods, universal verbs
-m.write("user-preferences.md", "User prefers dark mode.", description="prefs")
-results = m.search("dark mode")                          # default: agentic auto
-m.supersede("user-preferences.md", old_id, "User prefers light mode.")
-
-# Predicates, token budgets, relation walks
-from mnemosyne.retrieval.predicates import SourceIs, After
-results = m.search(
-    "auth changes",
-    predicates=[SourceIs("manual"), After("2026-04-01")],
-    max_tokens=1500,        # tier-fitted (L1/L0) within budget
-    expand_relations=2,     # walk the relation graph 2 hops out
-)
-
-# Context — token-budgeted bootstrap for an agent system message
-prompt = m.context.bootstrap(budget_tokens=2000)
-text   = m.context.expand(entry_id, tier="L1")           # L0 / L1 / L2
-
-# History — provenance-aware debugging
-links = m.history.why("dark mode")                       # evidence chain
-snap  = m.history.as_of("2026-04-01")                    # git-based time-travel
-tree  = m.history.provenance(entry_id)                   # derivation tree
-
-# Relations — typed graph + recursive expansion
-m.relations.add("entry_a", "entry_b", rel_type="derived_from")
-neighbors = m.relations.expand("entry_a", depth=2)
-
-# Sources — non-manual signal pipeline
-from mnemosyne.sources.demo_log import LogTailSource
-m.sources.register(LogTailSource("/var/log/agent.log"))
-m.sources.start()
-
-# Storage invariants
-report = m.fsck()                                        # 5 checks
-m.export("./backup")                                     # markdown + git, no derived
-m.reindex(from_markdown=True)                            # rebuild SQLite
-
-# Git
-m.git.commit("memory: add user prefs")                   # prefix-enforced
-```
-
----
-
-## Architecture
+## Architecture Overview
 
 ```
 ~/.mnemosyne/
-  config.toml
-  index.db                     ← SQLite + FTS5 (derived; .gitignore'd)
-  .git/                        ← Auto-init; commits use 'memory:' prefix
-  .relations.json              ← Bidirectional graph sidecar (in git)
+  config.toml                ← Configuration (models, strategies, signal sources)
+  index.db                   ← SQLite + FTS5 (derived layer; not in git)
+  .git/                      ← Auto-initialized
+  .relations.json            ← Relationship graph (in git)
   memory/
-    .index.md                  ← 200-line cap; agent's required-reading TOC
-    user-preferences.md        ← 7-prefix flat namespace
-    project-mnemosyne.md
-    tool-cursor.md
-    person-alice.md
-    topic-rust.md
-    org-anthropic.md
-    event-2026-04-30.md        ← Daily rollups (mixed sources)
-    .tiers/                    ← L0/L1 cache (gitignored)
-      {entry_id}.l0.md         ← ~20 tokens, one sentence
-      {entry_id}.l1.md         ← ~200 tokens, structured overview
-  sources/                     ← Source-private archives (gitignored)
-    <name>/raw/
+    .index.md                ← Max 200 lines, directory index (agents must read)
+    user-*.md                ← 7-prefix flat namespace
+    project-*.md / tool-*.md / topic-*.md / person-*.md / org-*.md
+    event-YYYY-MM-DD.md      ← Daily summaries (mixed sources)
+    .tiers/                  ← Summary cache (derived layer; not in git)
+  sources/<name>/raw/        ← Signal source private archives (not in git)
 ```
 
-Seven prefixes enforced: `user-`, `project-`, `tool-`, `topic-`,
-`person-`, `org-`, `event-`. Anything else rejected at write time.
+Core invariants:
 
-See [docs/storage.md](docs/storage.md) for the full canonical-vs-derived
-contract.
+- Everything in git is Markdown text, no binaries or databases.
+- Any SQLite / cache / index rebuilds from Markdown in seconds.
+- File writes are atomic (`os.replace`), never partially-written state.
+- Signal source private raw data (including potential screenshot bytes) stays out of git.
 
----
-
-## Comparison
-
-|  | Mnemosyne | Mem0 | Letta / MemGPT | OpenChronicle | Claude Code memory |
-| --- | --- | --- | --- | --- | --- |
-| Local-first | ✅ | ⚠ (hosted-default) | ✅ | ✅ | ✅ |
-| Markdown canonical | ✅ | ❌ (vector-canonical) | ❌ (DB-canonical) | ✅ | ✅ |
-| Git-based forensics | ✅ (`as_of`) | ❌ | ❌ | ⚠ partial | ❌ |
-| Supersede preserves history | ✅ | ⚠ overwrite-default | ❌ | ✅ | ⚠ |
-| Token-budgeted retrieval | ✅ (`max_tokens`) | ❌ | ⚠ (tiered, fixed) | ❌ | ❌ |
-| Agentic adaptive retrieval | ✅ (auto router) | ❌ | ❌ | ❌ | ❌ |
-| Pluggable signal sources | ✅ (Source protocol) | ❌ | ❌ | ⚠ (screen only) | ❌ |
-| MCP-native | ✅ (8 tools) | ⚠ via plugin | ⚠ planned | ✅ | n/a |
-| No-API-key offline mode | ✅ (TF-IDF + BM25) | ❌ | ❌ | ✅ | n/a |
-
-The differentiation is consistency: Mnemosyne treats memory like
-code (audit trail, plain text, derivability) and treats retrieval
-like infrastructure (typed extensions, eval harness, debuggable
-decisions). Most alternatives optimize for either persistence or
-retrieval; few do both at the same architectural level.
+Integrity verifiable by one command: `mnemosyne fsck` runs five consistency checks; any drift triggers an alert with repair suggestions.
 
 ---
 
 ## CLI
 
 ```
-write read list status                (CRUD)
+write read list status                       (CRUD)
 search [--strategy auto|bm25|hybrid|recent]
        [--source-filter X] [--max-tokens N] [--expand-relations N]
-fsck export reindex                   (storage invariants)
-diff commit log                       (git wrapper)
-bootstrap expand                      (token-budgeted context)
-why as-of relate                      (provenance + relations)
-extract compact warm-tiers            (intelligence)
-sources list|health|start|stop        (signal sources)
-screen --watch                        (mac screen capture; sibling pkg)
-migrate from-openchronicle PATH       (port an OC store)
-migrate from-hermes PATH              (port a Hermes store)
-eval                                  (retrieval benchmark)
+fsck export reindex                          (storage invariants)
+diff commit log                              (git wrappers)
+bootstrap expand                             (token-budgeted context)
+why as-of relate                             (forensics + relationships)
+extract compact warm-tiers                   (intelligence: extract / compress / cache-warm)
+sources list|health|start|stop               (signal sources)
+screen --watch                               (macOS screen capture; sibling package)
+migrate from-openchronicle PATH              (migrate OC storage)
+migrate from-hermes PATH                     (migrate Hermes storage)
+eval                                         (retrieval baseline)
 ```
 
-Full reference: [docs/cli.md](docs/cli.md).
+Full reference: `mnemosyne <cmd> --help`.
 
 ---
 
-## MCP
+## MCP—Plug Into Any Tool-Calling Agent
 
 ```bash
-mnemosyne-mcp                          # stdio (default)
-mnemosyne-mcp --transport streamable-http
+mnemosyne-mcp                                # stdio (default for Claude Desktop / Cursor)
+mnemosyne-mcp --transport streamable-http    # HTTP (for remote agents)
 ```
 
-8 MCP tools: `list_memories`, `read_memory`, `search`, `recent_activity`,
-`get_context` (bootstrap), `write_memory`, `supersede_memory`, `why`.
-
-IDE setup recipes:
-- **Claude Desktop** — [examples/claude_desktop_setup.md](examples/claude_desktop_setup.md)
-- **Cursor** — [examples/cursor_setup.md](examples/cursor_setup.md)
-- **Continue** — [examples/continue_setup.md](examples/continue_setup.md)
-
-Full tool reference: [docs/mcp.md](docs/mcp.md).
+Eight tools: `list_memories`, `read_memory`, `search`, `recent_activity`, `get_context`, `write_memory`, `supersede_memory`, `why`.
 
 ---
 
-## Retrieval
+## Stack
 
-| Strategy | When to use | Cost |
-| --- | --- | --- |
-| `auto` | **Default.** Adaptive router; escalates per zero/few/flat signals. | 1–3 underlying searches. |
-| `bm25` | Short keyword lookups. | One SQLite query. |
-| `hybrid` | Natural-language queries needing recall + similarity. | BM25 + vector + hotness. |
-| `recent` | "What did I capture today?" | One SQLite query. |
-
-Eval baseline (30 queries / 127 seed entries):
-
-```
-strategy              recall@5   MRR    mean_ms
-bm25                  0.60       0.32   0.5
-hybrid                0.60       0.32   0.5
-recent                0.27       0.00   0.6
-auto (ratio=0.83)     0.60       0.32   2.0
-```
-
-`mnemosyne eval` reproduces these numbers locally.
-
-Pluggable embeddings (TF-IDF default; `[vector-st]` /
-`[vector-openai]` extras) and custom strategies via
-`@register_strategy(...)`. Full surface in [docs/retrieval.md](docs/retrieval.md).
-
----
-
-## Sources
-
-Any signal stream becomes memory through the `Source` protocol:
-
-```python
-from mnemosyne import Mnemosyne
-from mnemosyne.sources.demo_log import LogTailSource
-
-m = Mnemosyne()
-m.sources.register(LogTailSource("/var/log/agent.log"))
-m.sources.start()
-# Log lines are now searchable + traceable via m.history.why(...)
-```
-
-```bash
-mnemosyne sources health --json     # operational visibility
-pip install mnemosyne-source-mac    # macOS screen capture (sibling pkg)
-mnemosyne screen --watch            # opt-in; screenshot bytes off by default
-```
-
-Write your own in 30 lines — see
-[examples/custom_source_template.py](examples/custom_source_template.py)
-and [docs/sources.md](docs/sources.md).
-
----
-
-## Migration
-
-Port existing memory stores:
-
-```bash
-mnemosyne migrate from-openchronicle ~/.openchronicle --dry-run
-mnemosyne migrate from-openchronicle ~/.openchronicle
-mnemosyne migrate from-hermes ~/.hermes
-```
-
-OC migration is file-level (shared markdown format). Hermes uses a
-heuristic 7-prefix remap. See [docs/migration.md](docs/migration.md).
-
----
-
-## Privacy defaults
-
-- All memory data lives under `~/.mnemosyne/` (or `MNEMOSYNE_ROOT`).
-- **No telemetry, no analytics, no auto-uploads.**
-- LLM calls are explicit and configurable; fully offline mode works.
-- **Screen capture: screenshot bytes OFF by default**
-  (`[sources.mac] include_screenshot = false`). Structured AX text
-  flows; pixel data does not unless you opt in.
-- `m.export()` excludes screenshots and source-private raw archives.
-
-Full contract: [docs/privacy.md](docs/privacy.md).
-
----
-
-## Roadmap
-
-- **v0.2** — foundation: tiers, context, provenance, fsck, namespacing ✅
-- **v0.3** — agentic auto router, relation expansion, token budgets, extension points ✅
-- **v0.4** — Source protocol, daemon, LogTailSource, OC migration, mac CI lane ✅
-- **v1.0 (this release)** — full docs site, IDE recipes, comparison matrix, Hermes migration, public PyPI ✅
-- **v1.x** — see [docs/roadmap.md](docs/roadmap.md) for the deferred backlog (7 primitives + 9 retrieval dimensions, each with explicit revisit triggers).
-
----
-
-## Documentation
-
-- [docs/architecture.md](docs/architecture.md) — module map, six invariants, layer diagram
-- [docs/storage.md](docs/storage.md) — markdown format + supersede + fsck contract
-- [docs/retrieval.md](docs/retrieval.md) — auto router decision tree, predicates, custom strategies
-- [docs/history.md](docs/history.md) — provenance, why, as_of
-- [docs/extractor.md](docs/extractor.md) — extraction mechanism + tuning
-- [docs/sources.md](docs/sources.md) — Source protocol + custom-source cookbook
-- [docs/cli.md](docs/cli.md) — full CLI reference
-- [docs/mcp.md](docs/mcp.md) — MCP tools + Claude Desktop / Cursor / Continue setup
-- [docs/eval.md](docs/eval.md) — eval harness usage
-- [docs/migration.md](docs/migration.md) — OC + Hermes paths
-- [docs/privacy.md](docs/privacy.md) — data locality + LLM egress contract
-- [docs/roadmap.md](docs/roadmap.md) — deferred backlog with triggers
-
----
-
-## Examples
-
-- [`examples/quickstart.py`](examples/quickstart.py) — 60-second runnable demo
-- [`examples/forensics_demo.py`](examples/forensics_demo.py) — `why` and `as_of` for hallucination archaeology
-- [`examples/bootstrap_pattern.py`](examples/bootstrap_pattern.py) — `m.context.bootstrap()` in an agent loop
-- [`examples/log_tail_source_demo.py`](examples/log_tail_source_demo.py) — log-file Source end-to-end
-- [`examples/custom_source_template.py`](examples/custom_source_template.py) — write your own Source
-- [`examples/chat_extraction.py`](examples/chat_extraction.py) — extractor walkthrough
-- [`examples/claude_desktop_setup.md`](examples/claude_desktop_setup.md) / [`cursor_setup.md`](examples/cursor_setup.md) / [`continue_setup.md`](examples/continue_setup.md) — IDE recipes
+- **Storage**: Markdown files + SQLite + **FTS5 BM25** full-text index (extended with `source` / `confidence` / `superseded` columns)
+- **Retrieval**: FTS5 BM25 + TF-IDF vectors (local by default, no API key) / sentence-transformers / OpenAI embeddings (pluggable) + recency scoring (sigmoid × recency) + optional LLM judge (adaptive router escalation when top scores are tied)
+- **LLM Integration**: litellm (model-agnostic—Anthropic / OpenAI / DeepSeek / Ollama / any litellm-compatible provider)
+- **Version Control**: Native git with normalized commit prefixes (`memory: add` / `supersede` / `compact` / `source` / `batch`)
+- **Protocol**: MCP (Model Context Protocol, by Anthropic)
 
 ---
 

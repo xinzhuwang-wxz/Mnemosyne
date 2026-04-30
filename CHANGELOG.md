@@ -139,5 +139,5 @@ preserved below.
 - v0.2 internal tag — foundation surfaced + agent-native primitives ready
 - v0.3 next: agentic auto router + 4 cheap extension points + relation-aware retrieval + token-budgeted search
 
-[Unreleased]: https://github.com/<your-github-username>/mnemosyne/compare/v0.2-internal...HEAD
-[v0.2-internal]: https://github.com/<your-github-username>/mnemosyne/compare/v0.1.0...v0.2-internal
+[Unreleased]: https://github.com/xinzhuwang-wxz/Mnemosyne/compare/v0.2-internal...HEAD
+[v0.2-internal]: https://github.com/xinzhuwang-wxz/Mnemosyne/compare/v0.1.0...v0.2-internal

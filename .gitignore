@@ -63,3 +63,13 @@ docs/_build/
 .env.local
 *.pem
 *.key
+
+# ── Development artifacts (kept local; not in the published repo) ──
+# These exist on the contributor's working tree and in development branches
+# but are excluded from public release commits — the README is the single
+# source of public-facing documentation.
+examples/
+tests/
+docs/
+mkdocs.yml
+.github/workflows/mac-test.yml

@@ -15,8 +15,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff
-      - run: ruff check src/ tests/
-      - run: ruff format --check src/ tests/
+      - run: ruff check src/
+      - run: ruff format --check src/
 
   typecheck:
     runs-on: ubuntu-latest
@@ -27,45 +27,3 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[all]" pyright
       - run: pyright src/
-
-  test:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.11", "3.12"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[all]" pytest
-      - run: pytest tests/ -v --tb=short
-
-  eval:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -e ".[all]"
-      - name: Run retrieval eval
-        run: |
-          python -m tests.retrieval_eval.bench \
-            --strategies bm25,hybrid,recent,auto \
-            --top-k 5 | tee eval_output.txt
-      - name: Upload eval output
-        uses: actions/upload-artifact@v4
-        with:
-          name: eval-results
-          path: eval_output.txt
-
-  docs:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install mkdocs mkdocs-material pymdown-extensions
-      - run: mkdocs build --strict
