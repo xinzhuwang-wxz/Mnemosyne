@@ -676,13 +676,16 @@ class _SessionCtx:
         self._sess = None  # set in __enter__
 
     def __enter__(self) -> "_SessionCtx":
-        from . import session as session_mod
+        import time as _t
+        from . import session as session_mod, alpha as _alpha
 
         self._sess = session_mod.start_session(
             session_id=self._sid,
             agent_id=self._agent_id,
             host=self._host,
         )
+        self._alpha_state = _alpha._AlphaState()
+        self._alpha_state.last_distill_ts = _t.time()
         return self
 
     def bootstrap(self, total_tokens: int | None = None) -> str:
@@ -703,13 +706,44 @@ class _SessionCtx:
         )
 
     def observe_turn(self, content: str, **_kwargs) -> None:
-        """Append a turn note to the session notes.md.
+        """Append to session notes; check threshold; dispatch α if hit.
 
-        The ``**_kwargs`` signature is forward-compat: v2.0-alpha will add
-        ``messages=`` keyword support without changing callers.
+        v2.0-alpha behavior: append + threshold check + fire-and-forget α
+        dispatch. observe_turn returns immediately; α runs in a daemon thread
+        tracked by `_alpha_state.in_flight_threads`.
         """
-        if self._sess is not None:
-            self._sess.append_note(content)
+        self._sess.append_note(content)
+
+        import time as _t
+        from . import alpha as _alpha
+
+        self._alpha_state.turns_since_distill += 1
+
+        try:
+            notes_size = self._sess.notes_path.stat().st_size
+        except OSError:
+            notes_size = 0
+
+        hooks_cfg = self._outer.config.hooks
+        if _alpha.should_distill(
+            state=self._alpha_state,
+            notes_size=notes_size,
+            bytes_threshold=hooks_cfg.session_threshold_bytes,
+            turns_threshold=hooks_cfg.session_threshold_turns,
+            minutes_threshold=hooks_cfg.session_threshold_minutes,
+        ):
+            self._alpha_state.turns_since_distill = 0
+            self._alpha_state.last_distill_ts = _t.time()
+
+            ctx = type("Ctx", (), {})()
+            ctx.session = self._sess
+            ctx.slug = self._sess.project_slug
+            ctx.alpha_config = self._outer.config.alpha
+            _alpha.dispatch_async(
+                state=self._alpha_state,
+                ctx=ctx,
+                distill_fn=_alpha.distill_sync,
+            )
 
     def remember(
         self,
