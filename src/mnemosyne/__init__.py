@@ -318,6 +318,43 @@ class Mnemosyne:
             for e in result.results
         ]
 
+    def search_since(self, last_check_ts: float, *, top_k: int = 10,
+                     layers: list[str] | None = None) -> list[dict]:
+        """Return entries with mtime > last_check_ts.
+
+        Plan A: walks user/ and the project memory dir on disk. The project
+        location follows paths.memory_dir() — which is legacy pre-migration
+        and redirects to projects/<slug>/memory/ post-migration.
+        """
+        from . import layers as _layers, paths as _paths
+        from pathlib import Path
+
+        layer_set = set(layers or ["user", "project"])
+        roots: list[tuple[str, Path]] = []
+        if "user" in layer_set:
+            roots.append(("user", _layers.user_dir()))
+        if "project" in layer_set:
+            roots.append(("project", _paths.memory_dir()))
+
+        candidates: list[tuple[float, dict]] = []
+        for layer, root_p in roots:
+            if not root_p.is_dir():
+                continue
+            for md in root_p.glob("*.md"):
+                if md.name == ".index.md":
+                    continue
+                mt = md.stat().st_mtime
+                if mt <= last_check_ts:
+                    continue
+                candidates.append((mt, {
+                    "layer": layer,
+                    "path": md.name,
+                    "absolute": str(md),
+                    "mtime": mt,
+                }))
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        return [hit for _, hit in candidates[:top_k]]
+
     # ── Management ─────────────────────────────────────────────────────
 
     def rebuild_index(self) -> tuple[int, int]:
