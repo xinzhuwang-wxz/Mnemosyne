@@ -33,7 +33,7 @@ _RULES_RAW: list[tuple[str, str, str, int]] = [
     ("aws-access-token",         "AWS Access Token",
      r"\b((?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})\b", 0),
     ("gcp-api-key",              "GCP API Key",
-     r"\b(AIza[\w-]{35,})(?:[`'\"\s;]|\\[nr]|$)", 0),
+     r"\b(AIza[\w-]{35})(?:[`'\"\s;]|\\[nr]|$)", 0),
     ("azure-ad-client-secret",   "Azure AD Client Secret",
      r"(?:^|[\\'\"`\s>=:(,)])([a-zA-Z0-9_~.]{3}\dQ~[a-zA-Z0-9_~.-]{31,34})(?:$|[\\'\"`\s<),])", 0),
     ("digitalocean-pat",         "DigitalOcean PAT",

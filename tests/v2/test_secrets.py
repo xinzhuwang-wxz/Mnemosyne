@@ -8,7 +8,7 @@ from mnemosyne import secrets
 @pytest.mark.parametrize("rule_id, sample", [
     ("aws-access-token",        "AKIAIOSFODNN7EXAMPLE"),
     ("aws-access-token",        "ASIAQ4WHKVL3EXAMPLE2"),
-    ("gcp-api-key",             "AIzaSyA-1234567890abcdefghijklmnopqrstuvw"),
+    ("gcp-api-key",             "AIza" + "B" * 35),
     ("github-pat",              "ghp_" + "a" * 36),
     ("github-fine-grained-pat", "github_pat_" + "x" * 82),
     ("github-app-token",        "ghs_" + "Z" * 36),
@@ -46,6 +46,7 @@ def test_anthropic_admin_key():
     "this is a sentence with no secrets",
     "ghp_short",  # too short
     "AIza" + "x" * 5,  # too short
+    "AIza" + "B" * 36,  # one char too long — no delimiter follows, {35} exact won't match
     "DEBUG=true",  # not secret-shaped
     "PUBLIC_API_URL=https://example.com",  # not secret keyword
 ])
