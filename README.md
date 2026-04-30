@@ -172,6 +172,47 @@ Clone to your work directory, `pip install -e .`, register `mnemosyne-mcp` as yo
 
 ---
 
+## v2.0 — Agent-native automatic memory
+
+For Claude Code users, the easiest setup:
+
+```bash
+pip install mnemosyne
+mnemosyne setup-claude-code
+```
+
+That's it. Mnemosyne now hooks into Claude Code's session lifecycle:
+- conversation start: bootstrap context injected
+- each turn: notes appended, α distillation auto-triggered at thresholds
+- session end: final α + drain
+
+For Python SDK users:
+
+```python
+from mnemosyne import Mnemosyne
+
+m = Mnemosyne()  # auto-migrates v1 stores; registers scheduler
+
+with m.session(agent_id="my-agent") as s:
+    boot = s.bootstrap()  # inject into your system prompt
+    for turn in agent.loop():
+        s.observe_turn(content=turn.text)
+    # exit auto-drains α; β dream runs every 24h via scheduler
+```
+
+Three storage layers:
+- `user/` — cross-project preferences (`m.remember(..., layer="user")`)
+- `projects/<slug>/` — per-project facts (auto-distilled from session notes)
+- `sessions/<sid>/` — append-only conversation logs (pruned after 7d)
+
+Three write gates: permissions whitelist · gitleaks secret scanner ·
+confidence threshold. Every write emits an event to `~/.mnemosyne/.events.jsonl`.
+
+See `mnemosyne doctor` for a diagnostic dump. See
+`docs/superpowers/specs/2026-04-30-mnemosyne-v2-design.md` for the full design.
+
+---
+
 ## Architecture Overview
 
 ```

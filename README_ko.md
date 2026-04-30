@@ -172,6 +172,47 @@ Claude Code가 자동으로 clone, 설치, MCP 설정을 하고, 대화 내에�
 
 ---
 
+## v2.0 — Agent 네이티브 자동 메모리
+
+Claude Code 사용자를 위한 가장 간단한 설정:
+
+```bash
+pip install mnemosyne
+mnemosyne setup-claude-code
+```
+
+이게 전부다. Mnemosyne은 이제 Claude Code의 세션 생명주기에 연결된다:
+- 대화 시작: bootstrap 컨텍스트 자동 주입
+- 매 대화 턴: 노트 추가, 임계값 도달 시 α 증류 자동 트리거
+- 세션 종료: 최종 α 증류 + 배출
+
+Python SDK 사용자를 위한 방법:
+
+```python
+from mnemosyne import Mnemosyne
+
+m = Mnemosyne()  # v1 저장소 자동 마이그레이션; 스케줄러 등록
+
+with m.session(agent_id="my-agent") as s:
+    boot = s.bootstrap()  # system prompt에 주입
+    for turn in agent.loop():
+        s.observe_turn(content=turn.text)
+    # 종료 시 α 자동 배출; β dream은 스케줄러가 24시간마다 실행
+```
+
+세 가지 저장 레이어:
+- `user/` — 프로젝트 공통 선호 설정 (`m.remember(..., layer="user")`)
+- `projects/<slug>/` — 프로젝트별 사실 기록 (세션 노트에서 자동 증류)
+- `sessions/<sid>/` — 추가 전용 대화 로그 (7일 후 정리)
+
+세 가지 쓰기 게이트: 권한 화이트리스트 · gitleaks 비밀 스캐너 ·
+신뢰도 임계값. 모든 쓰기는 `~/.mnemosyne/.events.jsonl`에 이벤트를 기록한다.
+
+`mnemosyne doctor`로 진단 덤프를 확인할 수 있다.
+전체 설계는 `docs/superpowers/specs/2026-04-30-mnemosyne-v2-design.md`를 참조하라.
+
+---
+
 ## 아키텍처 개요
 
 ```

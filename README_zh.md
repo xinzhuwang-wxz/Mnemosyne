@@ -172,6 +172,47 @@ Clone 仓库到工作目录、`pip install -e .`，把 `mnemosyne-mcp` 注册为
 
 ---
 
+## v2.0 — Agent 原生自动记忆
+
+对于 Claude Code 用户，最简单的接入方式：
+
+```bash
+pip install mnemosyne
+mnemosyne setup-claude-code
+```
+
+就这样。Mnemosyne 现在已接入 Claude Code 的会话生命周期：
+- 对话开始：自动注入 bootstrap 上下文
+- 每次对话轮次：追加笔记，α 蒸馏在达到阈值时自动触发
+- 会话结束：最终 α 蒸馏 + 排空
+
+对于 Python SDK 用户：
+
+```python
+from mnemosyne import Mnemosyne
+
+m = Mnemosyne()  # 自动迁移 v1 存储；注册调度器
+
+with m.session(agent_id="my-agent") as s:
+    boot = s.bootstrap()  # 注入到你的 system prompt
+    for turn in agent.loop():
+        s.observe_turn(content=turn.text)
+    # 退出时自动排空 α；β dream 每 24 小时由调度器触发
+```
+
+三个存储层：
+- `user/` — 跨项目的偏好设置（`m.remember(..., layer="user")`）
+- `projects/<slug>/` — 每个项目的事实记录（从会话笔记自动蒸馏）
+- `sessions/<sid>/` — 仅追加的对话日志（7 天后清理）
+
+三个写入门控：权限白名单 · gitleaks 密钥扫描器 ·
+置信度阈值。每次写入都会向 `~/.mnemosyne/.events.jsonl` 发送一个事件。
+
+运行 `mnemosyne doctor` 可获取诊断报告。完整设计详见
+`docs/superpowers/specs/2026-04-30-mnemosyne-v2-design.md`。
+
+---
+
 ## 架构概览
 
 ```
