@@ -3,6 +3,8 @@
 > Agent-native, local-first memory infrastructure. Markdown is canonical,
 > SQLite is derived, and every retrieval decision is debuggable.
 
+[English](README.md) · [中文](README_zh.md) · [한국어](README_ko.md)
+
 **Status**: v1.0.0rc1 — public release candidate.
 
 ```bash
