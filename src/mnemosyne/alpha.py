@@ -150,3 +150,51 @@ def call_alpha(
     truncated = cost.truncate_to_tokens(prompt, max_input_tokens)
     result = _invoke_llm(truncated, model)
     return result
+
+
+from . import events
+
+
+def call_alpha_with_caps(
+    *,
+    prompt: str,
+    model: str,
+    max_input_tokens: int,
+    max_output_tokens: int,
+    cost_cap_usd: float,
+) -> dict:
+    """call_alpha + post-call cost cap. If actual cost > cap, reject results
+    and emit `alpha_cost_capped` event. Caller must NOT advance cursor when
+    rejected_for_cost is True."""
+    raw = call_alpha(
+        prompt=prompt, model=model,
+        max_input_tokens=max_input_tokens,
+        max_output_tokens=max_output_tokens,
+    )
+    actual_cost = cost.estimate_cost(
+        model,
+        input_tokens=raw.get("input_tokens", 0),
+        output_tokens=raw.get("output_tokens", 0),
+    )
+    if actual_cost > cost_cap_usd:
+        events.emit(
+            "alpha_cost_capped",
+            model=model,
+            input_tokens=raw.get("input_tokens", 0),
+            output_tokens=raw.get("output_tokens", 0),
+            actual_cost_usd=round(actual_cost, 4),
+            cost_cap_usd=cost_cap_usd,
+        )
+        return {
+            "tool_calls": [],
+            "input_tokens": raw.get("input_tokens", 0),
+            "output_tokens": raw.get("output_tokens", 0),
+            "actual_cost_usd": actual_cost,
+            "rejected_for_cost": True,
+        }
+    return {
+        "tool_calls": raw.get("tool_calls", []),
+        "input_tokens": raw.get("input_tokens", 0),
+        "output_tokens": raw.get("output_tokens", 0),
+        "actual_cost_usd": actual_cost,
+    }
