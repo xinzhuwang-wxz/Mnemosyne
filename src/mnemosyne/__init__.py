@@ -685,13 +685,20 @@ class _SessionCtx:
         )
         return self
 
-    def bootstrap(self) -> str:
-        """Render and return the memory bootstrap prompt for the session."""
+    def bootstrap(self, total_tokens: int | None = None) -> str:
+        """Render and return the memory bootstrap prompt for the session.
+
+        Parameters
+        ----------
+        total_tokens:
+            Override the total token budget for this bootstrap call.
+            Defaults to the value set on :meth:`Mnemosyne.session`.
+        """
         from . import renderer, slug as slug_mod
 
         project_slug = self._sess.project_slug if self._sess else slug_mod.project_slug()
         return renderer.bootstrap(
-            total_tokens=self._total_tokens,
+            total_tokens=total_tokens if total_tokens is not None else self._total_tokens,
             project_slug=project_slug,
         )
 
