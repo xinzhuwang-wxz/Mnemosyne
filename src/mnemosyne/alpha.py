@@ -107,3 +107,46 @@ def has_explicit_writes_since(session, since_ts: float) -> bool:
     explicit_writes_since for symmetry with other α helpers."""
     writes = session.explicit_writes_since(since_ts)
     return len(writes) > 0
+
+
+from . import cost
+
+
+def _invoke_llm(prompt: str, model: str) -> dict:
+    """Indirect LLM call so tests can monkeypatch this single symbol.
+
+    Production path: routes through v1's MemoryExtractor (which uses litellm).
+    Returns dict with keys: tool_calls (list), input_tokens (int), output_tokens (int).
+    """
+    from .extractor import MemoryExtractor
+    from .config import load as load_config
+
+    cfg = load_config()
+    me = MemoryExtractor(cfg)
+    # MemoryExtractor stores its config as self._config (NOT self.cfg).
+    # _resolve_model() handles the default-model fallback internally.
+    model_cfg = me._resolve_model()
+    if model_cfg is None:
+        return {"tool_calls": [], "input_tokens": 0, "output_tokens": 0}
+    raw_calls = me._call_llm(model_cfg, prompt)
+    in_toks = cost.count_tokens(prompt)
+    import json as _json
+    out_text = _json.dumps(raw_calls)
+    out_toks = cost.count_tokens(out_text)
+    return {"tool_calls": raw_calls, "input_tokens": in_toks, "output_tokens": out_toks}
+
+
+def call_alpha(
+    *,
+    prompt: str,
+    model: str,
+    max_input_tokens: int,
+    max_output_tokens: int,
+) -> dict:
+    """Pre-call truncate prompt, invoke LLM, return raw tool_calls + usage.
+
+    Caller is responsible for post-call cost check (estimate_cost) — this
+    function just enforces the input-token cap and surfaces usage."""
+    truncated = cost.truncate_to_tokens(prompt, max_input_tokens)
+    result = _invoke_llm(truncated, model)
+    return result
