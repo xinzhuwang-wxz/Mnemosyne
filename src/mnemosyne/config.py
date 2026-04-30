@@ -192,12 +192,24 @@ hard_limit_tokens = 50000
 
 [retrieval]
 default_top_k = 10
-strategy = "hybrid"       # bm25 | vector | hybrid | recent
-bm25_weight = 0.4
+strategy = "auto"               # auto | bm25 | hybrid | recent | vector
+bm25_weight = 0.4               # hybrid 加权: BM25 / vector / hotness 之和应 ≈ 1
 vector_weight = 0.3
 hotness_weight = 0.3
 hotness_half_life_days = 7.0
 filter_superseded_default = true
+
+# 嵌入后端: tfidf (本地默认) | sentence-transformers | openai
+embedding_backend = "tfidf"
+embedding_model = "all-MiniLM-L6-v2"
+
+# 关系图扩展的衰减系数: penalty = decay^N（N 为 hop 数）
+relation_decay = 0.7
+
+# Auto router 旋钮
+auto_ratio_threshold = 0.83     # flat 信号阈值: |s2|/|s1| ≥ 此值即触发 LLM 裁判
+auto_max_escalations = 2        # 保留字段; 当前每信号最多升级 1 次
+auto_budget_ms = 200            # 保留字段; 软超时未启用
 
 [extraction]
 enabled = true

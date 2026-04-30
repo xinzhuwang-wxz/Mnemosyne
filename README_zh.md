@@ -60,20 +60,45 @@ Mnemosyne 的思路是：把"agent 的记忆"当成一种**基础设施**来设�
 
 三个 "显化" 决定了 Mnemosyne 是基础设施。下面三个能力则决定了它是个**好用的**基础设施——不是只会存东西的档案柜，而是 agent 真正能用起来的认知底座。
 
-### 自适应检索 — agent 自己决定何时"想第二次"
+### 自适应检索 — 多信号融合 + 决策可审计
 
-固定的检索策略是猜测：BM25 对短关键词友好，向量搜索对语义模糊的查询友好，按时间排序对"最近发生了什么"友好——但用户的查询不会都是同一类型。
+**底层技术栈**：BM25（SQLite FTS5，`unicode61 + remove_diacritics` tokenizer）+ 向量相似度（TF-IDF / sentence-transformers / OpenAI embeddings，三选一可插拔）+ 访问热度（sigmoid × recency 衰减）+ 关系图扩展（沿 `derived_from` / `references` / `supersedes` 做带衰减 BFS）+ 可选 LLM 裁判（litellm，model-agnostic）。
 
-Mnemosyne 的默认检索器先按查询的形态选一个初始策略，执行一次，然后**对结果做诊断**：
+Mnemosyne 不让用户去选检索策略——而是**让 agent 自己选，跑一次，再自己诊断结果**，必要时 retry。具体地：
 
-- 一个结果都没有？可能是过滤条件太严，放宽重试
-- 结果太少（少于 3 条）？沿关系图多走一跳，把相邻的相关条目带上来
-- 前几名得分挤在一起、分不出谁最相关？让 LLM 当一次裁判，重排前几名
-- 结果看起来健康？直接返回
+- **阶段 1：策略选择**（O(1) 启发式）—— 含时间词的查询走 `recent`；短关键词查询走 `bm25`；其他走 `hybrid`（BM25 / 向量 / 热度的加权融合）。
+- **阶段 2：执行 + 诊断** —— 跑一次后计算四个结构化信号：`zero`（无结果）、`few`（结果稀疏）、`flat`（前几名得分挤在一起）、`healthy`（其他）。
+- **阶段 3：按信号升级**：
+  - `zero` —— 多半是过滤太严，丢掉 predicate 重跑 hybrid；仍为空则 `recent` 兜底
+  - `few` —— 信号稀疏，沿关系图 BFS 多走一跳，带衰减
+  - `flat` —— 前几名得分挤在一起分不清，调 LLM 裁判重排前 K；模型未配置时保持原顺序
+  - `healthy` —— 直接返回
 
-每一次升级都被完整记录下来——调用方不仅看到结果，还看到"这次检索经历了什么决策路径"。检索从此不是黑盒，而是一个可审计的过程。
+权重与阈值（hybrid 加权、`auto_ratio_threshold`、`relation_decay` 等）走 `[retrieval]` config，默认值在 30 query × 127 entry 的内部 benchmark 上 A/B sweep 过。
 
-这件事的意义是：**agent 自己有能力在检索质量不好时主动 retry 不同策略**，而不是把这个责任甩给上层调用方。基础设施级的检索应该像编译器决定优化级别一样自适应——而不是要求每个用户都成为检索专家。
+**每一次决策都写进 `RetrievalResult.metadata`**——`initial_strategy` / `escalated` / `escalation_path` / `final_strategy` / `confidence` / `total_latency_ms` 全部留痕。检索从此不是黑盒，而是可重现、可审计的过程。
+
+**怎么不让"想第二次"拖慢 agent**——这是 agentic 检索最现实的顾虑：诊断+升级听起来好，但每次查询都来一遍 LLM 调用，agent 就转死了。Mnemosyne 的策略：
+
+- **快路径全本地**：BM25（SQLite FTS5）是单次原生 query，亚毫秒；TF-IDF 向量在 numpy 内存里算；热度评分是 SQL 上的标量计算。三者无网络依赖。
+- **诊断本身是 O(1)**：拿到结果只做长度检查 + 前两名得分比较，不引入额外 retrieval。
+- **升级是按需触发，不是必经路径**：`healthy` 直接返回；`zero` / `few` 的升级也是本地操作（重跑 SQLite + 关系图 BFS），不调网络。
+- **LLM 裁判只在 `flat` 信号 AND 模型已配置时才触发**——没接 LLM 时 flat 路径自动短路保持原顺序，零延迟开销；接了 LLM 时也只对前 K（默认 5）做重排，token 量极小。
+- **元数据缓存**：tier token 数 / 关系图邻接 / FTS5 schema 全部惰性缓存，热路径不重复初始化；`fts.connect()` 也加了 per-path Python 锁避免多 source 并发时 SQLite setup race。
+- **可观测**：`total_latency_ms` 写在 metadata 里，哪条路径在拖慢一眼看出。
+
+**评测基线**（30 query × 127 seed entries 内部 benchmark）：
+
+| 策略 | recall@5 | MRR | mean_ms |
+|---|---|---|---|
+| BM25 | 0.60 | 0.32 | 0.5 |
+| Hybrid | 0.60 | 0.32 | 0.5 |
+| Recent | 0.27 | 0.00 | 0.6 |
+| **Auto (ratio=0.83)** | **0.60** | **0.32** | **2.0** |
+
+Auto 平均 2 ms 的开销已经包含了诊断 + 偶尔的关系图扩展。**与最优固定策略 recall / MRR 持平**——这是预期。auto 的价值在**真实查询分布的边缘 case**（零结果 / 过滤太严 / 得分接近）上能稳定接住，而固定策略会在这些 case 上失败。
+
+**扩展点**：自定义策略走 `@register_strategy("name")` 装饰器；Predicate 协议（runtime_checkable）接受任意 `(result: dict) -> bool` 过滤器组合，内置 `SourceIs` / `PathContains` / `After` / `MinConfidence`。
 
 ### 任何信号都能成为记忆 — 一个协议接通所有源
 

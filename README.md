@@ -60,20 +60,45 @@ The payoff is substantial: moving machines, backing up, collaborating, auditing�
 
 Three principles of visibility turn Mnemosyne into infrastructure. Three capabilities below make it a **usable** infrastructure—not just a filing cabinet for storage, but a cognitive foundation agents can genuinely work with.
 
-### Adaptive Retrieval—Agents Decide When to Think Again
+### Adaptive Retrieval — Multi-Signal Fusion with Auditable Decisions
 
-Fixed retrieval strategies are guesses: BM25 favors short keywords, vector search favors semantic ambiguity, time-sort favors "what happened recently"—but queries aren't all the same type.
+**The stack**: BM25 (SQLite FTS5 with `unicode61 + remove_diacritics` tokenizer) + vector similarity (TF-IDF / sentence-transformers / OpenAI embeddings, pluggable) + access hotness (sigmoid × recency decay) + relation-graph expansion (decay-weighted BFS over `derived_from` / `references` / `supersedes`) + optional LLM judge (litellm, model-agnostic).
 
-Mnemosyne's default retriever picks an initial strategy based on query shape, executes it, then **diagnoses the results**:
+Mnemosyne doesn't make users pick a strategy — it lets **the agent pick one, run it, then diagnose the result**, retrying only when needed:
 
-- Zero results? Filter may be too strict, relax and retry.
-- Few results (fewer than 3)? Walk one edge along the relationship graph, bring adjacent entries.
-- Top scores bunched together, unclear which is most relevant? Let an LLM judge and rerank the top few.
-- Results look healthy? Return them.
+- **Stage 1: Strategy selection** (O(1) heuristic) — temporal queries → `recent`; short keyword queries → `bm25`; everything else → `hybrid` (weighted fusion of BM25 / vector / hotness).
+- **Stage 2: Execute + diagnose** — after one pass, four structured signals are computed: `zero` (no results), `few` (sparse), `flat` (top scores bunched together), `healthy` (everything else).
+- **Stage 3: Escalate by signal**:
+  - `zero` — likely a too-strict filter; drop predicates, retry hybrid; fall back to `recent` if still empty
+  - `few` — sparse signal; walk one more hop along the relation graph with decay
+  - `flat` — top scores too close to distinguish; call the LLM judge to rerank top-K (no-op when no model is configured)
+  - `healthy` — return as-is
 
-Every escalation is fully recorded—callers see not just results, but "what decision path did this retrieval take." Retrieval stops being a black box and becomes an auditable process.
+Weights and thresholds (`hybrid` weights, `auto_ratio_threshold`, `relation_decay`, etc.) live under `[retrieval]` config, with defaults A/B-swept on an internal benchmark of 30 queries × 127 seed entries.
 
-The significance: **agents gain the agency to retry different strategies when retrieval quality is poor**, rather than dumping that responsibility on the caller. Infrastructure-grade retrieval should be as adaptive as a compiler choosing optimization levels—not requiring every user to become a search expert.
+**Every decision is recorded in `RetrievalResult.metadata`** — `initial_strategy` / `escalated` / `escalation_path` / `final_strategy` / `confidence` / `total_latency_ms`, all preserved. Retrieval is no longer a black box but a reproducible, auditable process.
+
+**How "thinking twice" doesn't slow the agent down** — this is the most realistic concern about agentic retrieval: diagnose-and-escalate sounds great, but if every query incurs an LLM call, the agent grinds to a halt. Mnemosyne's strategy:
+
+- **Fast path is fully local**: BM25 (SQLite FTS5) is one native query, sub-millisecond; TF-IDF vectors run in numpy memory; hotness is a scalar SQL computation. None require the network.
+- **Diagnosis itself is O(1)**: just a length check and a top-two score comparison — no extra retrieval cost.
+- **Escalation is on-demand, not always-on**: `healthy` returns immediately; `zero` and `few` escalations are still local (re-running SQLite + relation BFS), no network calls.
+- **The LLM judge fires only on `flat` AND when a model is configured** — without an LLM, the `flat` path short-circuits to the original ordering with zero latency overhead; with one, it only reranks top-K (default 5), so token cost is minimal.
+- **Metadata caching**: per-entry tier token counts, relation-graph adjacency, and FTS5 schema initialization are all lazily cached; the hot path doesn't reinitialize. `fts.connect()` also takes a per-path Python lock to prevent SQLite setup races under concurrent multi-source writes.
+- **Observability**: `total_latency_ms` is in every result's metadata — you can see which path slowed a given query at a glance.
+
+**Eval baseline** (30 queries × 127 seed entries internal benchmark):
+
+| Strategy | recall@5 | MRR | mean_ms |
+|---|---|---|---|
+| BM25 | 0.60 | 0.32 | 0.5 |
+| Hybrid | 0.60 | 0.32 | 0.5 |
+| Recent | 0.27 | 0.00 | 0.6 |
+| **Auto (ratio=0.83)** | **0.60** | **0.32** | **2.0** |
+
+Auto's 2 ms mean already includes diagnosis plus occasional relation-graph expansion. **Recall and MRR match the best fixed strategy** — that's expected. Auto's value lies in **edge cases of real query distributions** (zero results / over-strict filters / tied scores), where fixed strategies would fail.
+
+**Extension points**: register custom strategies via the `@register_strategy("name")` decorator; the Predicate protocol (`runtime_checkable`) accepts any `(result: dict) -> bool` filter composition, with `SourceIs` / `PathContains` / `After` / `MinConfidence` built in.
 
 ### Any Signal Can Become Memory—One Protocol Connects All Sources
 
