@@ -515,10 +515,17 @@ def compact():
     """Compact memory files (merge old entries)."""
     from mnemosyne.compact import compact_all
 
-    stats = compact_all()
+    results = compact_all()
+    if not results:
+        console.print("[dim]Nothing to compact.[/dim]")
+        return
+    entries_before = sum(s.entries_before for s in results)
+    entries_after = sum(s.entries_after for s in results)
+    tokens_saved = sum(s.tokens_saved for s in results)
     console.print(
-        f"[green]✓[/green] Compacted: {stats.entries_before} → {stats.entries_after} entries "
-        f"({stats.tokens_saved} tokens saved)"
+        f"[green]✓[/green] Compacted {len(results)} file(s): "
+        f"{entries_before} → {entries_after} entries "
+        f"({tokens_saved} tokens saved)"
     )
 
 
