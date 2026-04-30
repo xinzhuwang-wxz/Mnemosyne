@@ -328,3 +328,89 @@ def apply_results(
             skipped += 1
 
     return applied, skipped
+
+
+from datetime import datetime, timezone
+from . import _alpha_prompt as _prompt
+
+
+@dataclass
+class DistillResult:
+    applied: int = 0
+    skipped: int = 0
+    cursor_advanced: bool = False
+    rejected_for_cost: bool = False
+    skipped_for_explicit_write: bool = False
+
+
+def distill_sync(*, session, slug: str, alpha_config) -> DistillResult:
+    """Sync orchestrator. All side effects (file writes, events) happen via
+    existing module functions; no hidden state. Return value tells caller
+    whether to advance the cursor.
+
+    `alpha_config` is duck-typed — anything with .model, .min_confidence,
+    .max_input_tokens, .max_output_tokens, .cost_cap_usd works. Production:
+    pass `Mnemosyne.config.alpha`.
+    """
+    notes_path = session.notes_path
+    if not notes_path.exists():
+        return DistillResult(cursor_advanced=False)
+
+    notes_content = notes_path.read_text(encoding="utf-8")
+    cursor = session.read_cursor()
+    cursor_bytes = int(cursor.get("bytes", 0))
+
+    cursor_ts = 0.0
+    cursor_path = session.cursor_path
+    if cursor_path.exists():
+        cursor_ts = cursor_path.stat().st_mtime
+    if has_explicit_writes_since(session, since_ts=cursor_ts):
+        events.emit("alpha_skipped_by_explicit_write", sid=session.session_id)
+        session.advance_cursor(byte_offset=len(notes_content.encode("utf-8")),
+                              last_uuid=cursor.get("uuid"))
+        return DistillResult(skipped_for_explicit_write=True, cursor_advanced=True)
+
+    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    project_manifest = build_manifest(layer="project", slug=slug)
+    user_manifest = build_manifest(layer="user")
+    notes_window = _prompt.slice_notes_window(
+        notes_content,
+        cursor_bytes=cursor_bytes,
+        max_tokens=8000,
+    )
+    prompt = _prompt.build_distill_prompt(
+        project_slug=slug,
+        today_iso=today_iso,
+        project_manifest=project_manifest,
+        user_manifest=user_manifest,
+        notes_window=notes_window,
+    )
+
+    events.emit("alpha_started", sid=session.session_id, slug=slug,
+               cursor_bytes=cursor_bytes, notes_size=len(notes_content.encode("utf-8")))
+
+    result = call_alpha_with_caps(
+        prompt=prompt,
+        model=alpha_config.model,
+        max_input_tokens=alpha_config.max_input_tokens,
+        max_output_tokens=alpha_config.max_output_tokens,
+        cost_cap_usd=alpha_config.cost_cap_usd,
+    )
+
+    if result.get("rejected_for_cost"):
+        return DistillResult(rejected_for_cost=True, cursor_advanced=False)
+
+    applied, skipped = apply_results(
+        tool_calls=result.get("tool_calls", []),
+        slug=slug,
+        min_confidence=alpha_config.min_confidence,
+    )
+
+    session.advance_cursor(byte_offset=len(notes_content.encode("utf-8")),
+                          last_uuid=cursor.get("uuid"))
+
+    events.emit("alpha_completed", sid=session.session_id, slug=slug,
+               applied=applied, skipped=skipped,
+               actual_cost_usd=round(result.get("actual_cost_usd", 0.0), 4))
+
+    return DistillResult(applied=applied, skipped=skipped, cursor_advanced=True)
