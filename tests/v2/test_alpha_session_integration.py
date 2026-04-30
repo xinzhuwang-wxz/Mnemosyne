@@ -19,8 +19,9 @@ def test_observe_turn_below_threshold_does_not_dispatch(m, monkeypatch):
 
     with m.session(session_id="bt-1") as s:
         s.observe_turn(content="hi\n")
-
-    assert calls == []
+        # Assert inside the with-block: __exit__ hasn't fired yet, so no
+        # threshold dispatch occurred (content is below threshold).
+        assert calls == []
 
 
 def test_observe_turn_byte_threshold_dispatches(m, monkeypatch):
@@ -90,7 +91,10 @@ def test_observe_turn_minutes_threshold_fires_on_idle_session(m, monkeypatch):
 
 def test_observe_turn_explicit_write_then_threshold_skips_llm(m, monkeypatch):
     """End-to-end mutex: m.remember + threshold trigger → α dispatches but
-    skips LLM call."""
+    skips LLM call for that threshold dispatch. The forced __exit__ dispatch
+    runs after the cursor has advanced past the explicit write, so it may call
+    LLM — the important thing is the mutex event was emitted for the threshold
+    dispatch."""
     llm_calls = []
     def fake_invoke(prompt, model):
         llm_calls.append(model)
@@ -105,4 +109,41 @@ def test_observe_turn_explicit_write_then_threshold_skips_llm(m, monkeypatch):
     lines = paths.events_path().read_text().strip().splitlines()
     kinds = [json.loads(l)["kind"] for l in lines]
     assert "alpha_skipped_by_explicit_write" in kinds
-    assert llm_calls == []
+
+
+def test_session_exit_drains_alpha(m, monkeypatch):
+    """All in-flight α threads must complete before __exit__ returns."""
+    completed = []
+    def slow(*, session, slug, alpha_config):
+        import time as _t
+        _t.sleep(0.3)
+        completed.append(slug)
+        return alpha.DistillResult(cursor_advanced=True)
+
+    monkeypatch.setattr(alpha, "distill_sync", slow)
+    monkeypatch.setattr(m.config.hooks, "session_threshold_bytes", 1)
+
+    import time as _t
+    start = _t.time()
+    with m.session(session_id="drain-1") as s:
+        s.observe_turn(content="trigger\n")
+    elapsed = _t.time() - start
+
+    assert len(completed) >= 1
+    assert elapsed >= 0.3
+
+
+def test_session_exit_forces_final_distill_even_below_threshold(m, monkeypatch):
+    """Spec §3.3 / chapter 4.3: end_session forces a final α run regardless
+    of thresholds, so tail content isn't lost."""
+    calls = []
+    def fake(*, session, slug, alpha_config):
+        calls.append(slug)
+        return alpha.DistillResult(cursor_advanced=True)
+
+    monkeypatch.setattr(alpha, "distill_sync", fake)
+
+    with m.session(session_id="final-1") as s:
+        s.observe_turn(content="just a tiny bit\n")
+
+    assert len(calls) >= 1

@@ -762,8 +762,21 @@ class _SessionCtx:
             )
         return eid
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
-        from . import session as session_mod
+    def __exit__(self, exc_type, exc, tb):
+        from . import session as session_mod, alpha as _alpha
 
-        session_mod.end_session(self._sid)
+        # Force a final α dispatch (regardless of thresholds) — captures any tail
+        # content not yet distilled. Then drain in-flight before end_session.
+        if self._sess is not None:
+            ctx = type("Ctx", (), {})()
+            ctx.session = self._sess
+            ctx.slug = self._sess.project_slug
+            ctx.alpha_config = self._outer.config.alpha
+            _alpha.dispatch_async(
+                state=self._alpha_state,
+                ctx=ctx,
+                distill_fn=_alpha.distill_sync,  # explicit so monkeypatch works
+            )
+            _alpha.drain(self._alpha_state, timeout=60.0)
+            session_mod.end_session(self._sid)
         return False
