@@ -110,6 +110,11 @@ def _get_mnemosyne(config: Config | None = None):
     return Mnemosyne(store_root=store_root)
 
 
+# Module-level registry for in-process session contexts (one process per MCP
+# server). Keyed by session_id. Hosts that crash mid-session leave entries;
+# scheduler.tick()'s prune_session task cleans up stale on-disk session dirs.
+_SESSION_REGISTRY: dict[str, "object"] = {}
+
 # ---------------------------------------------------------------------------
 # Tool implementations
 # ---------------------------------------------------------------------------
@@ -472,6 +477,45 @@ def _build_supersede_memory(mcp, config: Config):
     return supersede_memory
 
 
+def _build_start_session(mcp, config: Config):
+    @mcp.tool()
+    def start_session(session_id: str, agent_id: str = "", host: str = "") -> dict:
+        """Start a v2 session and return the bootstrap context.
+
+        Hosts call this at conversation start. Returns a dict with:
+          - session_id: echo
+          - bootstrap: the bootstrap prompt text
+          - status: "ok"
+        """
+        m = _get_mnemosyne(config)
+        ctx = m.session(
+            session_id=session_id,
+            agent_id=agent_id or None,
+            host=host or None,
+        ).__enter__()
+        _SESSION_REGISTRY[session_id] = ctx
+        bootstrap = ctx.bootstrap()
+        return {"session_id": session_id, "bootstrap": bootstrap, "status": "ok"}
+
+    return start_session
+
+
+def _build_end_session(mcp, config: Config):
+    @mcp.tool()
+    def end_session(session_id: str) -> dict:
+        """End a v2 session — drains α + finalizes. Returns summary dict."""
+        ctx = _SESSION_REGISTRY.pop(session_id, None)
+        if ctx is None:
+            return {"session_id": session_id, "status": "unknown_session"}
+        try:
+            ctx.__exit__(None, None, None)
+        except Exception as exc:  # noqa: BLE001
+            return {"session_id": session_id, "status": "error", "error": str(exc)}
+        return {"session_id": session_id, "status": "ok"}
+
+    return end_session
+
+
 # ---------------------------------------------------------------------------
 # Server assembly
 # ---------------------------------------------------------------------------
@@ -500,10 +544,7 @@ def create_server(config: Config | None = None) -> Any:
 
     mcp = _create_mcp("Mnemosyne")
 
-    if not _MCP_AVAILABLE:
-        return mcp
-
-    # Register all tools
+    # Register all tools (works for both real FastMCP and the _StubMCP fallback)
     _build_list_memories(mcp, config)
     _build_read_memory(mcp, config)
     _build_search(mcp, config)
@@ -512,6 +553,8 @@ def create_server(config: Config | None = None) -> Any:
     _build_write_memory(mcp, config)
     _build_supersede_memory(mcp, config)
     _build_why(mcp, config)
+    _build_start_session(mcp, config)   # NEW
+    _build_end_session(mcp, config)     # NEW
 
     return mcp
 
