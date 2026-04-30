@@ -9,9 +9,7 @@ Default schedule: every 24h, gated on ≥ dream_min_sessions recent sessions.
 
 from __future__ import annotations
 
-import time
 from datetime import datetime, timezone
-from pathlib import Path
 
 from .. import _beta_agent, _beta_prompt, events, layers, locks, paths, scheduler
 

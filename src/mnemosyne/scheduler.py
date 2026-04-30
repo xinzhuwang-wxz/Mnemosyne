@@ -17,7 +17,7 @@ thread. v2.0-integrations may add a long-running daemon entry point.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
 from . import events, layers, locks
