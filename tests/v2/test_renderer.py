@@ -105,3 +105,21 @@ def test_bootstrap_no_llm_call(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "litellm", sentinel)
     renderer.bootstrap()
     assert sys.modules.get("litellm") is sentinel
+
+
+def test_v1_context_bootstrap_delegates(tmp_path, monkeypatch):
+    """When migration has run, context.bootstrap routes to v2 renderer."""
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    from mnemosyne import context, layers, slug, paths as _paths
+    import json
+    s = slug.project_slug()
+    layers.ensure_layer_dirs(slug=s)
+    (layers.project_memory_dir(s) / ".index.md").write_text("- [x](x.md) — t\n")
+    # Plant migration marker so context.bootstrap delegates
+    _paths.migration_marker().write_text(json.dumps({"status": "migrated", "slug": s, "ts": "2026-04-30T00:00:00Z"}))
+    out = context.bootstrap(budget_tokens=1000)
+    assert isinstance(out, str)
+    assert len(out) > 0
+    # The v2 renderer prefixes with "# Mnemosyne Memory Bootstrap"
+    assert "Mnemosyne Memory Bootstrap" in out
