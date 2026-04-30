@@ -472,6 +472,33 @@ class Mnemosyne:
                     fts_indexed=False)  # signal Plan A scope
         return eid
 
+    # ── Session context manager (v2) ───────────────────────────────────
+
+    def session(
+        self,
+        session_id: str,
+        *,
+        agent_id: str | None = None,
+        host: str | None = None,
+        total_tokens: int = 2000,
+    ) -> "_SessionCtx":
+        """Return a context manager that manages a session lifecycle.
+
+        Usage::
+
+            with m.session(session_id="abc", agent_id="my-agent") as s:
+                prompt = s.bootstrap()
+                s.observe_turn(content="user said hello\\n")
+                s.remember("prefer dark mode", layer="user")
+        """
+        return _SessionCtx(
+            outer=self,
+            session_id=session_id,
+            agent_id=agent_id,
+            host=host,
+            total_tokens=total_tokens,
+        )
+
     @staticmethod
     def _auto_layer_for(content: str) -> str:
         """Layer heuristic for layer='auto'. Project-default; user when first-
@@ -609,3 +636,77 @@ class Mnemosyne:
 
         write_index(state)
         return len(state.entries)
+
+
+class _SessionCtx:
+    """Context manager returned by :meth:`Mnemosyne.session`.
+
+    Not intended for direct construction; use ``m.session(...)``.
+    """
+
+    def __init__(
+        self,
+        outer: "Mnemosyne",
+        session_id: str,
+        agent_id: str | None,
+        host: str | None,
+        total_tokens: int,
+    ) -> None:
+        self._outer = outer
+        self._sid = session_id
+        self._agent_id = agent_id
+        self._host = host
+        self._total_tokens = total_tokens
+        self._sess = None  # set in __enter__
+
+    def __enter__(self) -> "_SessionCtx":
+        from . import session as session_mod
+
+        self._sess = session_mod.start_session(
+            session_id=self._sid,
+            agent_id=self._agent_id,
+            host=self._host,
+        )
+        return self
+
+    def bootstrap(self) -> str:
+        """Render and return the memory bootstrap prompt for the session."""
+        from . import renderer, slug as slug_mod
+
+        project_slug = self._sess.project_slug if self._sess else slug_mod.project_slug()
+        return renderer.bootstrap(
+            total_tokens=self._total_tokens,
+            project_slug=project_slug,
+        )
+
+    def observe_turn(self, content: str, **_kwargs) -> None:
+        """Append a turn note to the session notes.md.
+
+        The ``**_kwargs`` signature is forward-compat: v2.0-alpha will add
+        ``messages=`` keyword support without changing callers.
+        """
+        if self._sess is not None:
+            self._sess.append_note(content)
+
+    def remember(
+        self,
+        content: str,
+        *,
+        layer: str = "auto",
+        tags: list[str] | None = None,
+        confidence: float = 1.0,
+    ) -> str | None:
+        """Delegate to the outer Mnemosyne.remember and record the explicit write."""
+        eid = self._outer.remember(content, layer=layer, tags=tags, confidence=confidence)
+        if eid is not None and self._sess is not None:
+            self._sess.record_explicit_write(
+                target_path=f"{layer}/remembered.md",
+                uuid=eid,
+            )
+        return eid
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
+        from . import session as session_mod
+
+        session_mod.end_session(self._sid)
+        return False
