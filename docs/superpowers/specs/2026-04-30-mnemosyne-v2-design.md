@@ -35,7 +35,7 @@
 
 | # | 问题 | 选择 | 含义 |
 |---|---|---|---|
-| Q1 | "无感"承载路径 | **D 双轨** | 系统级守护进程 + 对话级 SDK hooks |
+| Q1 | "无感"承载路径 | **D 双轨** | scheduler 函数 + SDK hooks（嵌入既有 v1 sources daemon，**不引入新守护进程**） |
 | Q2 | host 覆盖优先级 | **A+C 必做，B 可做，D 不做** | Claude Code 深度集成 + Python SDK；MCP 接口预留；不做 CLI/脚本 |
 | Q3 | 记忆分层 | **三层 user / project / session** | session 是 append-only 工作笔记；project/user 是结构化记忆 |
 | Q4 | session→project 提升时机 | **D = 阈值蒸馏 + remember 快通道** | 阈值蒸馏避免长 session 大开销；remember 给"显式提醒"零延迟通道 |
@@ -294,10 +294,10 @@ Constraints:
 - Confidence ≥ 0.7 only; below threshold → skip.
 ```
 
-**Hard caps**（拒绝执行 + 记 log）：
-- input ≤ 12k tokens；output ≤ 2k tokens
-- 单次成本 > $0.05 → 拒绝
-- maxTurns = 1（α 是 single-shot）
+**Hard caps**（违反即 skip + 记 `alpha_cost_capped` 事件）：
+- **Pre-call**（截断 / 拒发）：input ≤ 12k tokens；max_output_tokens ≤ 2k；prompt 拼装时若超 input cap → 截掉 notes 窗口尾部并加 WARNING
+- **Post-call**（拒绝应用结果）：单次实际成本（input × in_price + output × out_price）> $0.05 → 不应用任何 ExtractResult、不推 cursor、记 log；下次 tick 重试同窗口
+- **maxTurns = 1**（α 是 single-shot tool-call batch；多轮属 β）
 
 ### 4.5 写入旁路检查链
 
@@ -334,11 +334,15 @@ write_memory(layer, path, content, tags, confidence) →
 
 ### 5.1 scheduler 是函数，不是 daemon
 
-**决策**：v2 不引入新守护进程。维护任务通过 `scheduler.tick()` 函数实现，**任何入口都触发**：
-- SDK observe_turn / end_session / bootstrap
+**决策**：v2 不引入新守护进程。维护任务通过 `scheduler.tick()` 函数实现，**会话级入口**触发：
+- SDK `observe_turn` / `end_session` / `bootstrap`
 - MCP 任意工具调用
 - Sources daemon 主循环每 N 秒
 - CLI `mnemosyne daemon tick`
+
+**显式不 tick 的入口**（避免高频写入路径触发调度器开销）：
+- `m.remember()`：快通道写入，纯写不调度（依赖其他入口的 tick 即可）
+- `m.write()` / `m.search()` / `m.read()`：v1 兼容 API，行为不变
 
 ```python
 def tick():
