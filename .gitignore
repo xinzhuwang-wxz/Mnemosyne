@@ -72,4 +72,5 @@ examples/
 tests/
 docs/
 mkdocs.yml
-.github/workflows/mac-test.yml
+.github/
+CONTRIBUTING.md
