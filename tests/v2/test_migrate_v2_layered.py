@@ -87,3 +87,16 @@ def test_failure_keeps_v1_intact(fake_v1_store, monkeypatch):
         v2_layered.run_if_needed()
     assert not paths.migration_marker().exists()
     assert (fake_v1_store / "memory").exists()
+
+
+def test_memory_dir_redirects_post_migration(fake_v1_store):
+    v2_layered.run_if_needed()
+    s = slug.compute_slug(str(fake_v1_store))
+    expected = layers.project_memory_dir(s)
+    assert paths.memory_dir() == expected
+
+
+def test_memory_dir_legacy_pre_migration(tmp_path, monkeypatch):
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    # No marker yet
+    assert paths.memory_dir() == tmp_path / "memory"

@@ -17,6 +17,23 @@ def root() -> Path:
 
 
 def memory_dir() -> Path:
+    """v1: ~/.mnemosyne/memory.
+    v2 (post-migration): redirects to ~/.mnemosyne/projects/<auto-slug>/memory.
+
+    Resolution is checked on every call (cheap stat). If migration has not
+    run, returns legacy path so v1 tests stay green pre-migration.
+    """
+    marker = migration_marker()
+    if marker.exists():
+        try:
+            from . import layers, slug as slug_mod  # local import; paths is foundation
+            import json as _json
+            data = _json.loads(marker.read_text())
+            if data.get("status") == "migrated":
+                s = data.get("slug") or slug_mod.project_slug()
+                return layers.project_memory_dir(s)
+        except (OSError, ValueError):
+            pass
     return root() / "memory"
 
 
