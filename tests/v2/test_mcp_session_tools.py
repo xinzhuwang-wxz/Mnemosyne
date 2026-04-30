@@ -96,3 +96,38 @@ def test_remember_secret_blocked(mcp_server):
     out = _call_tool(mcp_server, "remember",
                      content=f"key=ghp_{'a' * 36}", layer="project")
     assert out["status"] == "blocked"
+
+
+def test_consolidate_now_alpha_for_session(mcp_server, monkeypatch):
+    """Calling consolidate_now with session_id triggers α distill_sync."""
+    captured = {"session": None}
+    def fake_distill_sync(*, session, slug, alpha_config):
+        captured["session"] = session
+        from mnemosyne.alpha import DistillResult
+        return DistillResult(applied=1, cursor_advanced=True)
+    monkeypatch.setattr("mnemosyne.alpha.distill_sync", fake_distill_sync)
+
+    _call_tool(mcp_server, "start_session", session_id="t-cn")
+
+    out = _call_tool(mcp_server, "consolidate_now", session_id="t-cn")
+    assert out["status"] == "ok"
+    assert out["mode"] == "alpha"
+    assert captured["session"] is not None
+
+
+def test_consolidate_now_beta_for_slug(mcp_server, monkeypatch):
+    """Calling consolidate_now with project_slug triggers β dream."""
+    captured = {"slug": None}
+    def fake_run_for_slug(*, slug, **kw):
+        captured["slug"] = slug
+    monkeypatch.setattr("mnemosyne._tasks.dream.run_for_slug", fake_run_for_slug)
+
+    out = _call_tool(mcp_server, "consolidate_now", project_slug="myproj")
+    assert out["status"] == "ok"
+    assert out["mode"] == "beta"
+    assert captured["slug"] == "myproj"
+
+
+def test_consolidate_now_no_args_returns_error(mcp_server):
+    out = _call_tool(mcp_server, "consolidate_now")
+    assert out["status"] == "error"

@@ -535,6 +535,43 @@ def _build_append_session_note(mcp, config: Config):
     return append_session_note
 
 
+def _build_consolidate_now(mcp, config: Config):
+    @mcp.tool()
+    def consolidate_now(session_id: str = "", project_slug: str = "") -> dict:
+        """Manual α (per session) or β (per slug) trigger — debug / power-user.
+
+        - session_id: trigger α distill_sync for that session
+        - project_slug: trigger β dream for that project
+        Exactly one must be provided.
+        """
+        if session_id and project_slug:
+            return {"status": "error", "error": "provide exactly one of session_id, project_slug"}
+        if session_id:
+            ctx = _SESSION_REGISTRY.get(session_id)
+            if ctx is None:
+                return {"status": "error", "error": "unknown_session"}
+            try:
+                from . import alpha as _alpha
+                _alpha.distill_sync(
+                    session=ctx._sess,
+                    slug=ctx._sess.project_slug,
+                    alpha_config=ctx._outer.config.alpha,
+                )
+            except Exception as exc:  # noqa: BLE001
+                return {"status": "error", "error": str(exc)}
+            return {"status": "ok", "mode": "alpha", "session_id": session_id}
+        if project_slug:
+            try:
+                from ._tasks import dream as _dream
+                _dream.run_for_slug(slug=project_slug)
+            except Exception as exc:  # noqa: BLE001
+                return {"status": "error", "error": str(exc)}
+            return {"status": "ok", "mode": "beta", "project_slug": project_slug}
+        return {"status": "error", "error": "must supply session_id or project_slug"}
+
+    return consolidate_now
+
+
 def _build_remember(mcp, config: Config):
     @mcp.tool()
     def remember(content: str, layer: str = "auto",
@@ -595,6 +632,7 @@ def create_server(config: Config | None = None) -> Any:
     _build_end_session(mcp, config)     # NEW
     _build_append_session_note(mcp, config)
     _build_remember(mcp, config)
+    _build_consolidate_now(mcp, config)
 
     return mcp
 
