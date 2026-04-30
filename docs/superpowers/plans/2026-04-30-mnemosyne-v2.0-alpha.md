@@ -1866,74 +1866,90 @@ In `src/mnemosyne/__init__.py`, modify the `_SessionCtx` class:
 - DO NOT introduce `self._project_slug` or `_outer_self` — those don't exist.
 - The class is defined at module-level in `__init__.py:657`. Modify the existing methods in place; don't replace the whole class.
 
-(a) Modify `_SessionCtx.__enter__` to seed `_alpha_state` (and seed `last_distill_ts` so the wall-clock threshold can fire on a slow session that never crosses bytes/turns):
+(a) Modify `_SessionCtx.__enter__` to seed `_alpha_state` (and seed `last_distill_ts` so the wall-clock threshold can fire on a slow session that never crosses bytes/turns).
+
+The actual foundation `__enter__` body — verified against `src/mnemosyne/__init__.py:680` — is:
 
 ```python
-            def __enter__(self):
-                import time as _t
-                from . import alpha as _alpha
-                self._sess = session_mod.start_session(
-                    session_id=self._sid,
-                    project_slug=self._slug,
-                    agent_id=self._agent_id,
-                    host=self._host,
-                )
-                self._alpha_state = _alpha._AlphaState()
-                # Seed last_distill_ts so the minutes-threshold can fire even
-                # before any byte/turn dispatch — wall-clock threshold counts
-                # from session start, not from "first α run".
-                self._alpha_state.last_distill_ts = _t.time()
-                return self
+def __enter__(self) -> "_SessionCtx":
+    from . import session as session_mod
+    self._sess = session_mod.start_session(
+        session_id=self._sid,
+        agent_id=self._agent_id,
+        host=self._host,
+    )
+    return self
 ```
 
-(Match the existing `__enter__` body line-for-line except for the `_alpha_state` additions. The fields `self._sid`, `self._slug`, `self._agent_id`, `self._host` are already set in `_SessionCtx.__init__` per the foundation plan; do not introduce new ones.)
+Note: `start_session` is called with NO `project_slug` arg — it falls back to `slug.project_slug()` internally. `_SessionCtx.__init__` does NOT have `self._slug`. Do NOT add a `project_slug=` kwarg.
 
-(b) Replace `_SessionCtx.observe_turn` with the threshold-trigger version:
+The patch is **additive** — keep the existing body intact, just add lines:
 
 ```python
-            def observe_turn(self, *, content: str | None = None, **_kwargs) -> None:
-                """Append to session notes; check threshold; dispatch α if hit.
-
-                v2.0-alpha behavior: append + threshold check + fire-and-forget
-                α dispatch. observe_turn returns immediately; α runs in a daemon
-                thread tracked by `_alpha_state.in_flight_threads`.
-                """
-                if content is None:
-                    return
-                if self._sess is not None:
-                    self._sess.append_note(content)
-
-                import time as _t
-                from . import alpha as _alpha
-
-                self._alpha_state.turns_since_distill += 1
-
-                # Read notes size for byte-threshold check
-                try:
-                    notes_size = self._sess.notes_path.stat().st_size
-                except (OSError, AttributeError):
-                    notes_size = 0
-
-                hooks_cfg = self._outer.config.hooks
-                if _alpha.should_distill(
-                    state=self._alpha_state,
-                    notes_size=notes_size,
-                    bytes_threshold=hooks_cfg.session_threshold_bytes,
-                    turns_threshold=hooks_cfg.session_threshold_turns,
-                    minutes_threshold=hooks_cfg.session_threshold_minutes,
-                ):
-                    # Reset counters so the next dispatch threshold is fresh
-                    self._alpha_state.turns_since_distill = 0
-                    self._alpha_state.last_distill_ts = _t.time()
-
-                    ctx = type("Ctx", (), {})()
-                    ctx.session = self._sess
-                    ctx.slug = self._sess.project_slug
-                    ctx.alpha_config = self._outer.config.alpha
-                    _alpha.dispatch_async(state=self._alpha_state, ctx=ctx)
+def __enter__(self) -> "_SessionCtx":
+    import time as _t
+    from . import session as session_mod, alpha as _alpha
+    self._sess = session_mod.start_session(
+        session_id=self._sid,
+        agent_id=self._agent_id,
+        host=self._host,
+    )
+    self._alpha_state = _alpha._AlphaState()
+    # Seed last_distill_ts so the minutes-threshold can fire even before any
+    # byte/turn dispatch — wall-clock threshold counts from session start, not
+    # from "first α run".
+    self._alpha_state.last_distill_ts = _t.time()
+    return self
 ```
 
-(`time` is imported inside the method to avoid touching v1 module-level imports. The existing `_SessionCtx.observe_turn` from foundation has signature `(*, content: str | None = None, **_kwargs)` — preserve it exactly.)
+(b) Replace `_SessionCtx.observe_turn` body with threshold-trigger version. The actual foundation signature (`src/mnemosyne/__init__.py` `_SessionCtx.observe_turn`) is:
+
+```python
+def observe_turn(self, content: str, **_kwargs) -> None:
+```
+
+`content` is a **positional required `str`** (not keyword-only optional). Preserve this exact signature — tests pass `s.observe_turn(content="foo")` (Python allows passing positional params by keyword), so callers don't notice. New body:
+
+```python
+def observe_turn(self, content: str, **_kwargs) -> None:
+    """Append to session notes; check threshold; dispatch α if hit.
+
+    v2.0-alpha behavior: append + threshold check + fire-and-forget α
+    dispatch. observe_turn returns immediately; α runs in a daemon thread
+    tracked by `_alpha_state.in_flight_threads`.
+    """
+    self._sess.append_note(content)
+
+    import time as _t
+    from . import alpha as _alpha
+
+    self._alpha_state.turns_since_distill += 1
+
+    try:
+        notes_size = self._sess.notes_path.stat().st_size
+    except OSError:
+        notes_size = 0
+
+    hooks_cfg = self._outer.config.hooks
+    if _alpha.should_distill(
+        state=self._alpha_state,
+        notes_size=notes_size,
+        bytes_threshold=hooks_cfg.session_threshold_bytes,
+        turns_threshold=hooks_cfg.session_threshold_turns,
+        minutes_threshold=hooks_cfg.session_threshold_minutes,
+    ):
+        # Reset counters so the next dispatch threshold is fresh
+        self._alpha_state.turns_since_distill = 0
+        self._alpha_state.last_distill_ts = _t.time()
+
+        ctx = type("Ctx", (), {})()
+        ctx.session = self._sess
+        ctx.slug = self._sess.project_slug
+        ctx.alpha_config = self._outer.config.alpha
+        _alpha.dispatch_async(state=self._alpha_state, ctx=ctx)
+```
+
+(`time` is imported inside the method to avoid touching v1 module-level imports. `_sess` is guaranteed non-None inside any method called between `__enter__` and `__exit__` so the foundation's None-guard pattern can be dropped here.)
 
 - [ ] **Step 11.4: Run — verify green**
 
@@ -2019,26 +2035,23 @@ pytest tests/v2/test_alpha_session_integration.py -v -k drain or test_session_ex
 In `src/mnemosyne/__init__.py`, replace `_SessionCtx.__exit__`:
 
 ```python
-            def __exit__(self, exc_type, exc, tb):
-                from . import alpha as _alpha
+def __exit__(self, exc_type, exc, tb):
+    from . import session as session_mod, alpha as _alpha
 
-                # Force a final α dispatch (regardless of thresholds) — captures
-                # any tail content not yet distilled.
-                if self._sess is not None:
-                    ctx = type("Ctx", (), {})()
-                    ctx.session = self._sess
-                    ctx.slug = self._sess.project_slug
-                    ctx.alpha_config = self._outer.config.alpha
-                    _alpha.dispatch_async(state=self._alpha_state, ctx=ctx)
-                    # Drain in-flight (60s soft timeout)
-                    _alpha.drain(self._alpha_state, timeout=60.0)
-
-                if self._sess is not None:
-                    session_mod.end_session(self._sid)
-                return False
+    # Force a final α dispatch (regardless of thresholds) — captures any tail
+    # content not yet distilled. Then drain in-flight before end_session.
+    if self._sess is not None:
+        ctx = type("Ctx", (), {})()
+        ctx.session = self._sess
+        ctx.slug = self._sess.project_slug
+        ctx.alpha_config = self._outer.config.alpha
+        _alpha.dispatch_async(state=self._alpha_state, ctx=ctx)
+        _alpha.drain(self._alpha_state, timeout=60.0)
+        session_mod.end_session(self._sid)
+    return False
 ```
 
-(Naming: `self._outer` not `_outer_self`; `self._sess.project_slug` not `self._project_slug`. The existing foundation `__exit__` calls `session_mod.end_session(self._sid)` — keep the call but route it through the not-None guard so __exit__ stays robust if `__enter__` failed early.)
+(Naming: `self._outer` not `_outer_self`; `self._sess.project_slug` not `self._project_slug`. `session_mod` is imported locally — match foundation's pattern of importing inside `__enter__` / `__exit__`.)
 
 - [ ] **Step 12.4: Run — verify green**
 
