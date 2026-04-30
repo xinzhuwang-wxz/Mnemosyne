@@ -28,6 +28,10 @@ def config_file() -> Path:
     return root() / "config.toml"
 
 
+def events_path() -> Path:
+    return root() / ".events.jsonl"
+
+
 def ensure_dirs() -> None:
     for d in (root(), memory_dir()):
         d.mkdir(parents=True, exist_ok=True)
