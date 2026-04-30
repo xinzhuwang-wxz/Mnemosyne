@@ -14,11 +14,10 @@ Copy-not-move + retain-backup means failures leave v1 data in place to retry.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import shutil
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -68,7 +67,7 @@ def _copy_tree(src: Path, dst: Path) -> int:
     return md_count
 
 
-def _rebuild_fts(project_root: Path) -> None:
+def _rebuild_fts(_project_root: Path) -> None:
     """No-op by design.
 
     v1's FTS schema stores `path` as a name relative to `paths.memory_dir()`

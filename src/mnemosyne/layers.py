@@ -10,7 +10,6 @@ v2 introduces:
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Literal
 
@@ -50,7 +49,7 @@ def resolve_in_layer(layer: Layer, name: str) -> Path:
     elif layer == "session":
         base = sessions_dir()
     else:
-        raise ValueError(f"resolve_in_layer requires explicit slug for project; use project_memory_dir(slug)/name")
+        raise ValueError("resolve_in_layer requires explicit slug for project; use project_memory_dir(slug)/name")
     candidate = (base / name).resolve()
     base_resolved = base.resolve()
     try:

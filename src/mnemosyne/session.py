@@ -16,11 +16,9 @@ NO LLM calls in this module. NO threshold-triggered behavior in this plan.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
 
 from . import events, layers, slug
 

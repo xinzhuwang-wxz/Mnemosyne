@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import contextlib
-import errno
 import os
 import time
 from pathlib import Path
@@ -118,7 +117,7 @@ class FileLock:
                 raise TimeoutError(f"FileLock timeout after {self.timeout}s on {self.path}")
             time.sleep(self.poll_interval)
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(self, _exc_type, _exc, _tb):
         if self._held:
             # Clear PID body so same-process re-entry isn't self-blocked.
             # Leave mtime as-is — scheduler use cases read mtime as lastRunAt.
