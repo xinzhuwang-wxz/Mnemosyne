@@ -46,7 +46,7 @@ def emit(kind: str, **fields) -> None:
 
 
 def _rotate(ev_path: Path) -> None:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     target = ev_path.parent / f".events.{stamp}.jsonl"
     with contextlib.suppress(OSError):
         os.replace(ev_path, target)

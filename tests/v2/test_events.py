@@ -51,3 +51,18 @@ def test_emit_handles_unicode(tmp_path, monkeypatch):
     events.emit("user_msg", text="你好")
     obj = json.loads((tmp_path / ".events.jsonl").read_text().strip())
     assert obj["text"] == "你好"
+
+
+def test_rotation_no_filename_collision_under_burst(tmp_path, monkeypatch):
+    """Rapid rotations (no sleep) must produce distinct filenames so a prior
+    rotation isn't clobbered by os.replace."""
+    monkeypatch.setenv("MNEMOSYNE_ROOT", str(tmp_path))
+    monkeypatch.setattr(events, "MAX_EVENTS_BYTES", 50)
+    monkeypatch.setattr(events, "MAX_ROTATIONS", 50)  # don't prune
+    for i in range(30):
+        events.emit("burst", idx=i, pad="z" * 60)
+    rotated = list(tmp_path.glob(".events.*.jsonl"))
+    # At least 2 distinct rotated files must exist (burst forces multiple rotations
+    # within microseconds; without %f they'd collide on second-granularity)
+    assert len(rotated) >= 2, f"expected ≥2 distinct rotated files, got {len(rotated)}"
+    assert len({p.name for p in rotated}) == len(rotated)  # all unique
