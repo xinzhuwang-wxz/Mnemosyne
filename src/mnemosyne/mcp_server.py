@@ -110,6 +110,11 @@ def _get_mnemosyne(config: Config | None = None):
     return Mnemosyne(store_root=store_root)
 
 
+# Module-level registry for in-process session contexts (one process per MCP
+# server). Keyed by session_id. Hosts that crash mid-session leave entries;
+# scheduler.tick()'s prune_session task cleans up stale on-disk session dirs.
+_SESSION_REGISTRY: dict[str, "object"] = {}
+
 # ---------------------------------------------------------------------------
 # Tool implementations
 # ---------------------------------------------------------------------------
@@ -472,6 +477,120 @@ def _build_supersede_memory(mcp, config: Config):
     return supersede_memory
 
 
+def _build_start_session(mcp, config: Config):
+    @mcp.tool()
+    def start_session(session_id: str, agent_id: str = "", host: str = "") -> dict:
+        """Start a v2 session and return the bootstrap context.
+
+        Hosts call this at conversation start. Returns a dict with:
+          - session_id: echo
+          - bootstrap: the bootstrap prompt text
+          - status: "ok"
+        """
+        m = _get_mnemosyne(config)
+        ctx = m.session(
+            session_id=session_id,
+            agent_id=agent_id or None,
+            host=host or None,
+        ).__enter__()
+        _SESSION_REGISTRY[session_id] = ctx
+        bootstrap = ctx.bootstrap()
+        return {"session_id": session_id, "bootstrap": bootstrap, "status": "ok"}
+
+    return start_session
+
+
+def _build_end_session(mcp, config: Config):
+    @mcp.tool()
+    def end_session(session_id: str) -> dict:
+        """End a v2 session — drains α + finalizes. Returns summary dict."""
+        ctx = _SESSION_REGISTRY.pop(session_id, None)
+        if ctx is None:
+            return {"session_id": session_id, "status": "unknown_session"}
+        try:
+            ctx.__exit__(None, None, None)
+        except Exception as exc:  # noqa: BLE001
+            return {"session_id": session_id, "status": "error", "error": str(exc)}
+        return {"session_id": session_id, "status": "ok"}
+
+    return end_session
+
+
+def _build_append_session_note(mcp, config: Config):
+    @mcp.tool()
+    def append_session_note(session_id: str, content: str) -> dict:
+        """Append content to session/<sid>/notes.md.
+
+        Hosts use this when they aren't auto-forwarding turn transcripts.
+        """
+        ctx = _SESSION_REGISTRY.get(session_id)
+        if ctx is None:
+            return {"session_id": session_id, "status": "unknown_session"}
+        try:
+            ctx.observe_turn(content=content)
+        except Exception as exc:  # noqa: BLE001
+            return {"session_id": session_id, "status": "error", "error": str(exc)}
+        return {"session_id": session_id, "status": "ok"}
+
+    return append_session_note
+
+
+def _build_consolidate_now(mcp, config: Config):
+    @mcp.tool()
+    def consolidate_now(session_id: str = "", project_slug: str = "") -> dict:
+        """Manual α (per session) or β (per slug) trigger — debug / power-user.
+
+        - session_id: trigger α distill_sync for that session
+        - project_slug: trigger β dream for that project
+        Exactly one must be provided.
+        """
+        if session_id and project_slug:
+            return {"status": "error", "error": "provide exactly one of session_id, project_slug"}
+        if session_id:
+            ctx = _SESSION_REGISTRY.get(session_id)
+            if ctx is None:
+                return {"status": "error", "error": "unknown_session"}
+            try:
+                from . import alpha as _alpha
+                _alpha.distill_sync(
+                    session=ctx._sess,
+                    slug=ctx._sess.project_slug,
+                    alpha_config=ctx._outer.config.alpha,
+                )
+            except Exception as exc:  # noqa: BLE001
+                return {"status": "error", "error": str(exc)}
+            return {"status": "ok", "mode": "alpha", "session_id": session_id}
+        if project_slug:
+            try:
+                from ._tasks import dream as _dream
+                _dream.run_for_slug(slug=project_slug)
+            except Exception as exc:  # noqa: BLE001
+                return {"status": "error", "error": str(exc)}
+            return {"status": "ok", "mode": "beta", "project_slug": project_slug}
+        return {"status": "error", "error": "must supply session_id or project_slug"}
+
+    return consolidate_now
+
+
+def _build_remember(mcp, config: Config):
+    @mcp.tool()
+    def remember(content: str, layer: str = "auto",
+                 tags: list[str] | None = None,
+                 confidence: float = 1.0) -> dict:
+        """Fast-path memory write through 3 gates.
+
+        layer: "auto" (heuristic) | "user" | "project".
+        """
+        m = _get_mnemosyne(config)
+        eid = m.remember(content=content, layer=layer,
+                         tags=tags or [], confidence=confidence)
+        if eid is None:
+            return {"status": "blocked", "entry_id": None}
+        return {"status": "ok", "entry_id": eid}
+
+    return remember
+
+
 # ---------------------------------------------------------------------------
 # Server assembly
 # ---------------------------------------------------------------------------
@@ -500,10 +619,7 @@ def create_server(config: Config | None = None) -> Any:
 
     mcp = _create_mcp("Mnemosyne")
 
-    if not _MCP_AVAILABLE:
-        return mcp
-
-    # Register all tools
+    # Register all tools (works for both real FastMCP and the _StubMCP fallback)
     _build_list_memories(mcp, config)
     _build_read_memory(mcp, config)
     _build_search(mcp, config)
@@ -512,6 +628,11 @@ def create_server(config: Config | None = None) -> Any:
     _build_write_memory(mcp, config)
     _build_supersede_memory(mcp, config)
     _build_why(mcp, config)
+    _build_start_session(mcp, config)   # NEW
+    _build_end_session(mcp, config)     # NEW
+    _build_append_session_note(mcp, config)
+    _build_remember(mcp, config)
+    _build_consolidate_now(mcp, config)
 
     return mcp
 

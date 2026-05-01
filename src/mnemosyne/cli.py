@@ -58,6 +58,197 @@ def _get_mnemosyne():
     return Mnemosyne()
 
 
+# ─── hook ───────────────────────────────────────────────────────────────
+
+# Bootstrap text printed by `mnemosyne hook session-start`. Bootstrap text comes
+# from _SessionCtx.bootstrap() — we just print it.
+
+hook_app = typer.Typer(
+    name="hook",
+    help="Claude Code session lifecycle hooks (called by ~/.claude/settings.json).",
+    no_args_is_help=True,
+)
+app.add_typer(hook_app, name="hook")
+
+
+_HOOK_SESSIONS: dict[str, "object"] = {}
+
+
+@hook_app.command("session-start")
+@_handle_errors
+def hook_session_start():
+    """Bootstrap context for Claude Code SessionStart event."""
+    from . import Mnemosyne
+    from . import _hook_protocol as _hp
+
+    inp = _hp.read_hook_input("SessionStart")
+    m = Mnemosyne()
+    ctx = m.session(session_id=inp.session_id).__enter__()
+    _HOOK_SESSIONS[inp.session_id] = ctx
+    _hp.emit_session_start_output(ctx.bootstrap())
+
+
+@hook_app.command("turn-end")
+@_handle_errors
+def hook_turn_end():
+    """Append last assistant message to session notes; Claude Code Stop event."""
+    from . import _hook_protocol as _hp
+
+    inp = _hp.read_hook_input("Stop")
+    ctx = _HOOK_SESSIONS.get(inp.session_id)
+    if ctx is None:
+        from . import Mnemosyne
+        ctx = Mnemosyne().session(session_id=inp.session_id).__enter__()
+        _HOOK_SESSIONS[inp.session_id] = ctx
+
+    content = inp.last_assistant_message.strip()
+    if content:
+        try:
+            ctx.observe_turn(content=inp.last_assistant_message)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+@hook_app.command("session-end")
+@_handle_errors
+def hook_session_end():
+    """Drain α + finalize; Claude Code SessionEnd event."""
+    from . import _hook_protocol as _hp
+
+    inp = _hp.read_hook_input("SessionEnd")
+    ctx = _HOOK_SESSIONS.pop(inp.session_id, None)
+    if ctx is None:
+        from . import Mnemosyne
+        ctx = Mnemosyne().session(session_id=inp.session_id).__enter__()
+    try:
+        ctx.__exit__(None, None, None)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ─── setup-claude-code ──────────────────────────────────────────────────
+
+
+@app.command(name="setup-claude-code")
+@_handle_errors
+def setup_claude_code(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would change without writing."),
+    uninstall: bool = typer.Option(False, "--uninstall", help="Remove Mnemosyne hooks from ~/.claude/settings.json."),
+):
+    """Install (or uninstall) Mnemosyne hooks in ~/.claude/settings.json."""
+    from . import _claude_code_hooks as _cch
+    if uninstall:
+        result = _cch.uninstall()
+        console.print(f"[green]Uninstalled[/green] mnemosyne hooks: {result['removed']}")
+        return
+    summary = _cch.install(dry_run=dry_run)
+    if dry_run:
+        console.print(f"[yellow]Dry run[/yellow] — would add hooks for: {summary['would_add']}")
+        if summary["would_skip"]:
+            console.print(f"  (already present, refresh-only): {summary['would_skip']}")
+        return
+    if summary["would_add"]:
+        console.print(f"[green]Installed[/green] mnemosyne hooks for: {summary['would_add']}")
+    if summary["would_skip"]:
+        console.print(f"  (already present, refreshed): {summary['would_skip']}")
+    console.print(f"  Settings file: {_cch.settings_path()}")
+
+
+# ─── doctor ─────────────────────────────────────────────────────────────
+
+
+@app.command(name="doctor")
+@_handle_errors
+def doctor(json_output: bool = typer.Option(False, "--json", "-j")):
+    """Diagnostic dump for v2.0 — version, migration, locks, events, tasks, hooks."""
+    from . import __version__, paths as _paths, layers as _layers
+    from . import scheduler as _scheduler, _claude_code_hooks as _cch
+    import json as _json
+
+    import os as _os
+    _prev_inline = _os.environ.get("MNEMOSYNE_SCHEDULER_INLINE")
+    _os.environ["MNEMOSYNE_SCHEDULER_INLINE"] = "0"
+    try:
+        from . import Mnemosyne
+        Mnemosyne()  # tick disabled
+    finally:
+        if _prev_inline is None:
+            _os.environ.pop("MNEMOSYNE_SCHEDULER_INLINE", None)
+        else:
+            _os.environ["MNEMOSYNE_SCHEDULER_INLINE"] = _prev_inline
+    _scheduler.register_defaults()  # idempotent; explicit registration after tick suppression
+
+    marker = _paths.migration_marker()
+    if marker.exists():
+        try:
+            mig = _json.loads(marker.read_text())
+        except (OSError, _json.JSONDecodeError):
+            mig = {"status": "unreadable"}
+    else:
+        mig = {"status": "not_migrated"}
+
+    lock_files = []
+    if _layers.locks_dir().is_dir():
+        lock_files = sorted(p.name for p in _layers.locks_dir().glob("*.lock"))
+
+    events_path = _paths.events_path()
+    last_events = []
+    if events_path.exists():
+        try:
+            lines = events_path.read_text().strip().splitlines()
+            last_events = [_json.loads(l) for l in lines[-10:] if l.strip()]
+        except (OSError, _json.JSONDecodeError):
+            pass
+
+    registered = sorted(_scheduler._REGISTRY.keys())
+
+    cc_status: dict = {}
+    settings_path = _cch.settings_path()
+    if settings_path.exists():
+        try:
+            settings = _json.loads(settings_path.read_text())
+            for event in ("SessionStart", "Stop", "SessionEnd"):
+                managed = [h for h in settings.get("hooks", {}).get(event, [])
+                          if isinstance(h, dict) and h.get("_managed_by") == "mnemosyne"]
+                cc_status[event] = len(managed)
+        except (OSError, _json.JSONDecodeError):
+            cc_status = {"error": "settings.json unreadable"}
+    else:
+        cc_status = {"installed": False}
+
+    report = {
+        "version": __version__,
+        "config_file": str(_paths.config_file()),
+        "migration": mig,
+        "locks_present": lock_files,
+        "last_events": last_events,
+        "registered_tasks": registered,
+        "claude_code_hooks": cc_status,
+    }
+
+    if json_output:
+        print(_json.dumps(report, indent=2, default=str))
+        return
+
+    console.print(f"[bold]Mnemosyne[/bold]  version {__version__}  (config: {report['config_file']})")
+    console.print()
+    console.print(f"[cyan]Migration:[/cyan] {mig.get('status', 'unknown')}")
+    if mig.get("slug"):
+        console.print(f"  slug: {mig['slug']}")
+    console.print()
+    console.print(f"[cyan]Locks present:[/cyan] {lock_files or '(none)'}")
+    console.print()
+    console.print(f"[cyan]Registered scheduled tasks:[/cyan] {registered}")
+    console.print()
+    console.print("[cyan]Claude Code hooks:[/cyan]")
+    for k, v in cc_status.items():
+        console.print(f"  {k}: {v}")
+    console.print()
+    console.print("[cyan]Last 10 events:[/cyan]")
+    for ev in last_events:
+        console.print(f"  {ev.get('ts', '?')}  {ev.get('kind', '?')}")
+
+
 # ─── write ──────────────────────────────────────────────────────────────
 
 
@@ -318,10 +509,17 @@ def compact():
     """Compact memory files (merge old entries)."""
     from mnemosyne.compact import compact_all
 
-    stats = compact_all()
+    results = compact_all()
+    if not results:
+        console.print("[dim]Nothing to compact.[/dim]")
+        return
+    entries_before = sum(s.entries_before for s in results)
+    entries_after = sum(s.entries_after for s in results)
+    tokens_saved = sum(s.tokens_saved for s in results)
     console.print(
-        f"[green]✓[/green] Compacted: {stats.entries_before} → {stats.entries_after} entries "
-        f"({stats.tokens_saved} tokens saved)"
+        f"[green]✓[/green] Compacted {len(results)} file(s): "
+        f"{entries_before} → {entries_after} entries "
+        f"({tokens_saved} tokens saved)"
     )
 
 

@@ -1,6 +1,6 @@
 [project]
 name = "mnemosyne"
-version = "1.0.0rc1"
+version = "2.0.0rc2"
 description = "Agent-native, local-first memory infrastructure. Markdown is canonical, SQLite is derived, every retrieval decision is debuggable."
 readme = "README.md"
 requires-python = ">=3.11"

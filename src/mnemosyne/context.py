@@ -48,6 +48,19 @@ def bootstrap(
     Strict budget: pieces are counted; if a piece pushes over budget it's
     truncated; if it can't fit at all, it's dropped (low priority first).
     """
+    # v2 delegation: route to new renderer when v1→v2 migration has completed.
+    # Pre-migration users get the legacy v1 implementation below unchanged.
+    from . import paths as _paths
+    if _paths.migration_marker().exists():
+        try:
+            import json as _json
+            data = _json.loads(_paths.migration_marker().read_text())
+            if data.get("status") == "migrated":
+                from . import renderer as _renderer
+                return _renderer.bootstrap(total_tokens=budget_tokens)
+        except (OSError, ValueError):
+            pass  # fall through to v1 path
+
     parts: list[tuple[int, str]] = []  # (priority, text)
     state = read_index()
 
