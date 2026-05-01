@@ -5,6 +5,63 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0rc2] — 2026-05-01 (v2.0 release candidate — Claude Code protocol fix)
+
+Fixes 4 protocol-layer bugs that prevented v2.0.0rc1's "install-and-forget"
+promise from working under real Claude Code. Surfaced via in-conversation
+dogfood test against `claude-code-main/src/utils/hooks.ts`. v2.0.0rc1's
+mocked-CliRunner E2E test (`test_v2_full_round_trip`) couldn't see them
+because it bypassed the subprocess + JSON-stdin/stdout boundary entirely.
+
+### Fixed
+- `mnemosyne setup-claude-code` now writes `~/.claude/settings.json` in the
+  `[{matcher: "", hooks: [{type, command, timeout}]}]` shape Claude Code's
+  zod schema requires. The previous flat `{type, command, timeout}` shape
+  failed validation and Claude Code silently dropped all 3 hooks.
+- `setup-claude-code` now writes the **absolute path** to the `mnemosyne`
+  binary (`shutil.which` → `<sys.prefix>/bin/mnemosyne` fallback). Resolves
+  the conda/uv install case where Claude Code's startup-shell PATH didn't
+  include the env's `bin/`.
+- `mnemosyne hook turn-end` now reads stdin as JSON and uses
+  `last_assistant_message` as the turn content. The previous raw-stdin
+  read meant Claude Code's JSON envelope was being written verbatim into
+  `notes.md`, polluting α distillation input.
+- `mnemosyne hook session-start | turn-end | session-end` now read
+  `session_id` from stdin JSON (per Claude Code's `createBaseHookInput`
+  contract) instead of `$CLAUDE_SESSION_ID`. The env var is rarely set;
+  every hook was synthesizing a fallback id, decoupling from the real
+  session.
+- `mnemosyne hook session-start` now emits stdout as
+  `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":<bootstrap>}}`
+  instead of raw markdown. Without this, Claude Code's `parseHookOutput`
+  fell into "plainText" mode which displays the text but does **not**
+  inject it into the system prompt — so v2.0 bootstrap was effectively
+  invisible to the agent.
+
+### Added
+- `src/mnemosyne/_hook_protocol.py` — dedicated adapter for Claude Code's
+  JSON-in/JSON-out protocol with backward-compat fallback for non-JSON
+  stdin (manual `echo ... | mnemosyne hook turn-end` still works).
+- `tests/v2/test_real_process_hooks.py` — 4 real-subprocess tests that
+  spawn the actual `mnemosyne` binary with JSON stdin matching what
+  Claude Code writes. These would have caught all 4 bugs above; we
+  missed them in v2.0.0rc1 because every existing E2E test went through
+  Typer's CliRunner, which bypasses the wire-level protocol.
+
+### Test count
+- v1: 164
+- v2: 275 (γ baseline) + 4 (real-subprocess) = 279
+- Total: 443 — up from 439
+
+### Compatibility
+- v2.0.0rc1 users who ran `mnemosyne setup-claude-code` should re-run it.
+  `setup-claude-code` is idempotent and refreshes existing managed entries
+  — running again converts the old flat schema in-place to the correct
+  `[{matcher, hooks: [...]}]` form.
+- The `$CLAUDE_SESSION_ID` env-var path is removed. If you wired any
+  external scripts to set it before invoking `mnemosyne hook ...`, switch
+  to piping JSON `{"session_id": "..."}` to stdin.
+
 ## [2.0.0rc1] — 2026-05-01 (v2.0 release candidate)
 
 Final v2.0 milestone — closes the agent-native automatic memory story
