@@ -1,8 +1,10 @@
 """Idempotent install/uninstall of Mnemosyne's Claude Code hook entries.
 
 Writes 3 entries into `~/.claude/settings.json` under hooks.SessionStart /
-.Stop / .SessionEnd. Each entry carries `_managed_by: "mnemosyne"` so we can
-uninstall them precisely without touching user-authored hooks.
+.Stop / .SessionEnd. Each entry uses Claude Code's `[{matcher, hooks:[...]}]`
+schema (per claude-code-main/src/utils/settings/validationTips.ts:85) and
+carries `_managed_by: "mnemosyne"` on the matcher block so we can uninstall
+them precisely without touching user-authored hooks.
 
 settings.json uses standard JSON (no comments) — we rely on the field marker
 rather than textual BEGIN/END to identify our region.
@@ -12,24 +14,47 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import sys
 from pathlib import Path
 
 _MARKER = "mnemosyne"
+
 _DEFAULT_TIMEOUT_MS = {
     "SessionStart": 5000,
     "Stop": 2000,
     "SessionEnd": 60000,
 }
-_DEFAULT_COMMANDS = {
-    "SessionStart": "mnemosyne hook session-start",
-    "Stop": "mnemosyne hook turn-end",
-    "SessionEnd": "mnemosyne hook session-end",
+
+_DEFAULT_SUBCOMMANDS = {
+    "SessionStart": "hook session-start",
+    "Stop": "hook turn-end",
+    "SessionEnd": "hook session-end",
 }
 
 
 def settings_path() -> Path:
     home = Path(os.environ.get("HOME", str(Path.home())))
     return home / ".claude" / "settings.json"
+
+
+def _resolve_mnemosyne_bin() -> str:
+    """Absolute path to the `mnemosyne` console script.
+
+    Claude Code's hook spawn uses the user's startup shell PATH, which under
+    conda / uv installs may not include the env's `bin/`. Hardcoding the
+    absolute path fixes that. Resolution order:
+      1. `shutil.which("mnemosyne")`
+      2. `<sys.prefix>/bin/mnemosyne` (works for venv + conda + pyenv)
+      3. fallback to bare "mnemosyne" (lets the user fix their PATH manually)
+    """
+    found = shutil.which("mnemosyne")
+    if found:
+        return found
+    candidate = Path(sys.prefix) / "bin" / "mnemosyne"
+    if candidate.exists():
+        return str(candidate)
+    return "mnemosyne"
 
 
 def _read_settings() -> dict:
@@ -42,12 +67,25 @@ def _read_settings() -> dict:
         return {}
 
 
-def _build_managed_entry(event: str) -> dict:
+def _build_managed_matcher_block(event: str) -> dict:
+    """Produce a `{matcher, hooks:[...]}` entry per Claude Code's schema.
+
+    The `_managed_by` marker lives on the matcher block (not on the inner
+    command dict) so `uninstall` can filter it out by inspecting top-level
+    entries — same pattern as before, just one level higher.
+    """
+    bin_path = _resolve_mnemosyne_bin()
+    sub = _DEFAULT_SUBCOMMANDS[event]
     return {
-        "type": "command",
-        "command": _DEFAULT_COMMANDS[event],
-        "timeout": _DEFAULT_TIMEOUT_MS[event],
+        "matcher": "",  # empty matcher = match everything, per Claude Code semantics
         "_managed_by": _MARKER,
+        "hooks": [
+            {
+                "type": "command",
+                "command": f"{bin_path} {sub}",
+                "timeout": _DEFAULT_TIMEOUT_MS[event],
+            }
+        ],
     }
 
 
@@ -63,15 +101,16 @@ def install(*, dry_run: bool = False) -> dict:
 
     for event in ("SessionStart", "Stop", "SessionEnd"):
         event_list = hooks.setdefault(event, [])
-        # Already managed?
-        managed = [i for i, h in enumerate(event_list)
-                   if isinstance(h, dict) and h.get("_managed_by") == _MARKER]
-        if managed:
-            for idx in managed:
-                event_list[idx] = _build_managed_entry(event)
+        managed_idx = [
+            i for i, block in enumerate(event_list)
+            if isinstance(block, dict) and block.get("_managed_by") == _MARKER
+        ]
+        if managed_idx:
+            for idx in managed_idx:
+                event_list[idx] = _build_managed_matcher_block(event)
             summary["would_skip"].append(event)
         else:
-            event_list.append(_build_managed_entry(event))
+            event_list.append(_build_managed_matcher_block(event))
             summary["would_add"].append(event)
 
     if dry_run:
@@ -84,7 +123,7 @@ def install(*, dry_run: bool = False) -> dict:
 
 
 def uninstall() -> dict:
-    """Remove all entries with _managed_by="mnemosyne". Returns a summary."""
+    """Remove all entries with `_managed_by="mnemosyne"`. Returns a summary."""
     settings = _read_settings()
     hooks = settings.get("hooks", {})
     removed_per_event: dict[str, int] = {}
@@ -94,8 +133,8 @@ def uninstall() -> dict:
             continue
         before = len(event_list)
         hooks[event] = [
-            h for h in event_list
-            if not (isinstance(h, dict) and h.get("_managed_by") == _MARKER)
+            block for block in event_list
+            if not (isinstance(block, dict) and block.get("_managed_by") == _MARKER)
         ]
         removed_per_event[event] = before - len(hooks[event])
 

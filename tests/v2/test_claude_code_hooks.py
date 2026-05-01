@@ -22,9 +22,15 @@ def test_install_creates_settings_with_three_hooks(fake_home):
     hooks = settings["hooks"]
     for event in ("SessionStart", "Stop", "SessionEnd"):
         assert event in hooks
-        managed = [h for h in hooks[event] if h.get("_managed_by") == "mnemosyne"]
+        managed = [block for block in hooks[event] if block.get("_managed_by") == "mnemosyne"]
         assert len(managed) == 1
-        assert "mnemosyne hook" in managed[0]["command"]
+        # Matcher block contract: matcher field present, hooks array with at least one command
+        assert managed[0]["matcher"] == ""
+        inner = managed[0]["hooks"]
+        assert isinstance(inner, list) and len(inner) >= 1
+        cmd = inner[0]["command"]
+        assert "mnemosyne" in cmd
+        assert any(cmd.endswith(suf) for suf in ("session-start", "turn-end", "session-end"))
 
 
 def test_install_idempotent(fake_home):
