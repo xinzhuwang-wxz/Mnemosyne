@@ -71,48 +71,40 @@ hook_app = typer.Typer(
 app.add_typer(hook_app, name="hook")
 
 
-def _hook_session_id() -> str:
-    """Resolve session id from $CLAUDE_SESSION_ID or fall back to a stable per-cwd default."""
-    import os
-    sid = os.environ.get("CLAUDE_SESSION_ID")
-    if sid:
-        return sid
-    from datetime import datetime, timezone
-    from . import slug as _slug
-    return f"cli-{_slug.compute_slug(os.getcwd())}-{datetime.now(timezone.utc).strftime('%Y%m%d')}"
-
-
 _HOOK_SESSIONS: dict[str, "object"] = {}
 
 
 @hook_app.command("session-start")
 @_handle_errors
 def hook_session_start():
-    """Print the v2 bootstrap context. Hooked from Claude Code's SessionStart event."""
+    """Bootstrap context for Claude Code SessionStart event."""
     from . import Mnemosyne
-    sid = _hook_session_id()
+    from . import _hook_protocol as _hp
+
+    inp = _hp.read_hook_input("SessionStart")
     m = Mnemosyne()
-    ctx = m.session(session_id=sid).__enter__()
-    _HOOK_SESSIONS[sid] = ctx
-    print(ctx.bootstrap())
+    ctx = m.session(session_id=inp.session_id).__enter__()
+    _HOOK_SESSIONS[inp.session_id] = ctx
+    _hp.emit_session_start_output(ctx.bootstrap())
 
 
 @hook_app.command("turn-end")
 @_handle_errors
 def hook_turn_end():
-    """Append the latest turn to session notes. Reads transcript content from stdin."""
-    import sys as _sys
-    sid = _hook_session_id()
-    ctx = _HOOK_SESSIONS.get(sid)
+    """Append last assistant message to session notes; Claude Code Stop event."""
+    from . import _hook_protocol as _hp
+
+    inp = _hp.read_hook_input("Stop")
+    ctx = _HOOK_SESSIONS.get(inp.session_id)
     if ctx is None:
         from . import Mnemosyne
-        ctx = Mnemosyne().session(session_id=sid).__enter__()
-        _HOOK_SESSIONS[sid] = ctx
+        ctx = Mnemosyne().session(session_id=inp.session_id).__enter__()
+        _HOOK_SESSIONS[inp.session_id] = ctx
 
-    content = _sys.stdin.read() if not _sys.stdin.isatty() else ""
-    if content.strip():
+    content = inp.last_assistant_message.strip()
+    if content:
         try:
-            ctx.observe_turn(content=content)
+            ctx.observe_turn(content=inp.last_assistant_message)
         except Exception:  # noqa: BLE001
             pass
 
@@ -120,12 +112,14 @@ def hook_turn_end():
 @hook_app.command("session-end")
 @_handle_errors
 def hook_session_end():
-    """Drain α + finalize. Hooked from Claude Code's SessionEnd event."""
-    sid = _hook_session_id()
-    ctx = _HOOK_SESSIONS.pop(sid, None)
+    """Drain α + finalize; Claude Code SessionEnd event."""
+    from . import _hook_protocol as _hp
+
+    inp = _hp.read_hook_input("SessionEnd")
+    ctx = _HOOK_SESSIONS.pop(inp.session_id, None)
     if ctx is None:
         from . import Mnemosyne
-        ctx = Mnemosyne().session(session_id=sid).__enter__()
+        ctx = Mnemosyne().session(session_id=inp.session_id).__enter__()
     try:
         ctx.__exit__(None, None, None)
     except Exception:  # noqa: BLE001

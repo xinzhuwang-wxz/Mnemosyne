@@ -38,13 +38,14 @@ def test_hook_turn_end_silent_success(runner, monkeypatch):
 
 
 def test_hook_session_end_marks_ended(runner, tmp_path, monkeypatch):
-    monkeypatch.setenv("CLAUDE_SESSION_ID", "cc-sess-3")
-    runner.invoke(app, ["hook", "session-start"])
-    result = runner.invoke(app, ["hook", "session-end"])
+    sid = "cc-sess-3"
+    start_stdin = json.dumps({"session_id": sid, "hook_event_name": "SessionStart", "source": "startup"})
+    end_stdin = json.dumps({"session_id": sid, "hook_event_name": "SessionEnd", "reason": "exit"})
+    runner.invoke(app, ["hook", "session-start"], input=start_stdin)
+    result = runner.invoke(app, ["hook", "session-end"], input=end_stdin)
     assert result.exit_code == 0
-    # Session meta exists with ended_at
     from mnemosyne import layers
-    meta_path = layers.session_dir("cc-sess-3") / ".meta.json"
+    meta_path = layers.session_dir(sid) / ".meta.json"
     if meta_path.exists():
         meta = json.loads(meta_path.read_text())
         assert meta["ended_at"] is not None
